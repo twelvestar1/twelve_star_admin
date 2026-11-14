@@ -13,6 +13,7 @@ import { AdminStaffPage } from './pages/admin/AdminStaffPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminUserDetailPage } from './pages/admin/AdminUserDetailPage'
 import { AdminProfilePage } from './pages/admin/AdminProfilePage'
+import { AdminSettingsPage } from './pages/admin/AdminSettingsPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { VerifyOtpPage } from './pages/auth/VerifyOtpPage'
 
@@ -67,6 +68,22 @@ function App() {
           element={
             <RequireStaff>
               <AdminProfilePage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <RequireStaff>
+              <AdminSettingsPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/settings/:section"
+          element={
+            <RequireStaff>
+              <AdminSettingsPage />
             </RequireStaff>
           }
         />

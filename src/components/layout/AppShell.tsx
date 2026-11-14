@@ -345,7 +345,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </Link>
                   <Link
                     role="menuitem"
-                    to="/profile"
+                    to="/settings/socials"
                     className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
                     onClick={() => setAccountOpen(false)}
                   >
