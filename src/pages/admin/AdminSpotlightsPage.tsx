@@ -20,14 +20,24 @@ type Spotlight = {
   audience: 'student' | 'all'
 }
 
-const emptyForm = {
+type SpotlightForm = {
+  title: string
+  description: string
+  imageUrl: string
+  linkUrl: string
+  active: boolean
+  sortOrder: number
+  audience: 'student' | 'all'
+}
+
+const emptyForm: SpotlightForm = {
   title: '',
   description: '',
   imageUrl: '',
   linkUrl: '',
   active: true,
   sortOrder: 0,
-  audience: 'student' as const,
+  audience: 'student',
 }
 
 export function AdminSpotlightsPage() {
