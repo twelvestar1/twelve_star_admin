@@ -11,6 +11,7 @@ const NAV = [
   { to: '/companies', label: 'Companies' },
   { to: '/survey', label: 'Survey' },
   { to: '/career', label: 'Career' },
+  { to: '/resources', label: 'Resources' },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {

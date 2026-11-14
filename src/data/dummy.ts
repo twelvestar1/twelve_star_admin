@@ -70,7 +70,7 @@ export const DUMMY_USERS: Record<
     email: 'alex@example.com',
     role: 'student',
     status: 'active',
-    emailVerifiedAt: new Date().toISOString(),
+    isEmailVerified: true,
   },
   parent: {
     id: 'dummy-parent',
@@ -78,7 +78,7 @@ export const DUMMY_USERS: Record<
     email: 'jordan@example.com',
     role: 'parent',
     status: 'active',
-    emailVerifiedAt: new Date().toISOString(),
+    isEmailVerified: true,
   },
   company: {
     id: 'dummy-company',
@@ -86,7 +86,7 @@ export const DUMMY_USERS: Record<
     email: 'hello@northline.example',
     role: 'company',
     status: 'active',
-    emailVerifiedAt: new Date().toISOString(),
+    isEmailVerified: true,
   },
   admin: {
     id: 'dummy-admin',
@@ -94,7 +94,7 @@ export const DUMMY_USERS: Record<
     email: 'admin@7star.local',
     role: 'admin',
     status: 'active',
-    emailVerifiedAt: new Date().toISOString(),
+    isEmailVerified: true,
   },
 }
 
