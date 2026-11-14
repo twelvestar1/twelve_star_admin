@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
+import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { ApiError, api } from '../../lib/api'
@@ -24,6 +25,7 @@ export function AdminCareerPage() {
   const [profiles, setProfiles] = useState<CareerRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
     try {
@@ -46,55 +48,80 @@ export function AdminCareerPage() {
     return () => window.clearTimeout(t)
   }, [load])
 
-  async function suspend(userId: string, suspend: boolean) {
-    const reason = window.prompt(
-      suspend
-        ? 'Reason for suspending this public career profile?'
-        : 'Reason for restoring this public career profile?',
-    )
-    if (!reason?.trim()) return
-    setBusyId(userId)
-    try {
-      await api(`/admin/career/${userId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          publicSuspended: suspend,
-          reason: reason.trim(),
-        }),
-      })
-      await load()
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not update profile.',
-      )
-    } finally {
-      setBusyId(null)
-    }
+  function suspend(row: CareerRow, nextSuspend: boolean) {
+    ask({
+      title: nextSuspend
+        ? `Suspend ${row.displayName}?`
+        : `Restore ${row.displayName}?`,
+      description: nextSuspend
+        ? 'Their public career page will be hidden until restored.'
+        : 'Their public career page can become visible again if still opted in.',
+      confirmLabel: nextSuspend ? 'Suspend' : 'Restore',
+      tone: nextSuspend ? 'danger' : 'primary',
+      onConfirm: async () => {
+        const reason = window.prompt(
+          nextSuspend
+            ? 'Reason for suspending this public career profile?'
+            : 'Reason for restoring this public career profile?',
+        )
+        if (!reason?.trim()) return
+        setBusyId(row.userId)
+        try {
+          await api(`/admin/career/${row.userId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              publicSuspended: nextSuspend,
+              reason: reason.trim(),
+            }),
+          })
+          await load()
+        } catch (err) {
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : 'Could not update profile.',
+          )
+        } finally {
+          setBusyId(null)
+        }
+      },
+    })
   }
 
-  async function removePublic(userId: string) {
-    const reason = window.prompt(
-      'Reason for removing this profile from the public career page?',
-    )
-    if (!reason?.trim()) return
-    setBusyId(userId)
-    try {
-      await api(`/admin/career/${userId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          isPublic: false,
-          publicSuspended: true,
-          reason: reason.trim(),
-        }),
-      })
-      await load()
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not remove profile.',
-      )
-    } finally {
-      setBusyId(null)
-    }
+  function removePublic(row: CareerRow) {
+    ask({
+      title: `Remove ${row.displayName} from public?`,
+      description:
+        'This turns off public visibility and suspends the profile. An audit reason is required next.',
+      confirmLabel: 'Remove public',
+      tone: 'danger',
+      onConfirm: async () => {
+        const reason = window.prompt(
+          'Reason for removing this profile from the public career page?',
+        )
+        if (!reason?.trim()) return
+        setBusyId(row.userId)
+        try {
+          await api(`/admin/career/${row.userId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              isPublic: false,
+              publicSuspended: true,
+              reason: reason.trim(),
+            }),
+          })
+          await load()
+        } catch (err) {
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : 'Could not remove profile.',
+          )
+        } finally {
+          setBusyId(null)
+        }
+      },
+    })
   }
 
   return (
@@ -177,7 +204,7 @@ export function AdminCareerPage() {
                           variant="secondary"
                           className="!min-h-9 !px-3 !text-sm"
                           disabled={busyId === p.userId}
-                          onClick={() => void suspend(p.userId, false)}
+                          onClick={() => suspend(p, false)}
                         >
                           Restore
                         </Button>
@@ -187,7 +214,7 @@ export function AdminCareerPage() {
                           variant="secondary"
                           className="!min-h-9 !px-3 !text-sm"
                           disabled={busyId === p.userId}
-                          onClick={() => void suspend(p.userId, true)}
+                          onClick={() => suspend(p, true)}
                         >
                           Suspend
                         </Button>
@@ -197,7 +224,7 @@ export function AdminCareerPage() {
                         variant="danger"
                         className="!min-h-9 !px-3 !text-sm"
                         disabled={busyId === p.userId}
-                        onClick={() => void removePublic(p.userId)}
+                        onClick={() => removePublic(p)}
                       >
                         Remove public
                       </Button>
@@ -209,6 +236,7 @@ export function AdminCareerPage() {
           </tbody>
         </table>
       </div>
+      {confirmDialog}
     </AppShell>
   )
 }

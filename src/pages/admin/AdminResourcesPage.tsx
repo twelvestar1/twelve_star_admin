@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
+import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { ApiError, api } from '../../lib/api'
 
@@ -25,6 +26,7 @@ export function AdminResourcesPage() {
   const [resources, setResources] = useState<ResourceRow[]>([])
   const [mentors, setMentors] = useState<MentorRow[]>([])
   const [error, setError] = useState<string | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
     try {
@@ -48,28 +50,50 @@ export function AdminResourcesPage() {
     void load()
   }, [load])
 
-  async function toggleResource(id: string, published: boolean) {
-    try {
-      await api(`/admin/resources/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ published: !published }),
-      })
-      await load()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Update failed')
-    }
+  function toggleResource(row: ResourceRow) {
+    const next = !row.published
+    ask({
+      title: next ? `Publish “${row.title}”?` : `Unpublish “${row.title}”?`,
+      description: next
+        ? 'This resource will become visible in the library.'
+        : 'This resource will be hidden from the library.',
+      confirmLabel: next ? 'Publish' : 'Unpublish',
+      tone: next ? 'primary' : 'danger',
+      onConfirm: async () => {
+        try {
+          await api(`/admin/resources/${row.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ published: next }),
+          })
+          await load()
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : 'Update failed')
+        }
+      },
+    })
   }
 
-  async function toggleMentor(id: string, published: boolean) {
-    try {
-      await api(`/admin/mentors/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ published: !published }),
-      })
-      await load()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Update failed')
-    }
+  function toggleMentor(row: MentorRow) {
+    const next = !row.published
+    ask({
+      title: next ? `Publish ${row.name}?` : `Unpublish ${row.name}?`,
+      description: next
+        ? 'This mentor will appear in the gallery.'
+        : 'This mentor will be hidden from the gallery.',
+      confirmLabel: next ? 'Publish' : 'Unpublish',
+      tone: next ? 'primary' : 'danger',
+      onConfirm: async () => {
+        try {
+          await api(`/admin/mentors/${row.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ published: next }),
+          })
+          await load()
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : 'Update failed')
+        }
+      },
+    })
   }
 
   return (
@@ -117,7 +141,7 @@ export function AdminResourcesPage() {
                       type="button"
                       variant="secondary"
                       className="!min-h-9 !px-3 !text-sm"
-                      onClick={() => void toggleResource(r.id, r.published)}
+                      onClick={() => toggleResource(r)}
                     >
                       {r.published ? 'Unpublish' : 'Publish'}
                     </Button>
@@ -156,7 +180,7 @@ export function AdminResourcesPage() {
                       type="button"
                       variant="secondary"
                       className="!min-h-9 !px-3 !text-sm"
-                      onClick={() => void toggleMentor(m.id, m.published)}
+                      onClick={() => toggleMentor(m)}
                     >
                       {m.published ? 'Unpublish' : 'Publish'}
                     </Button>
@@ -167,6 +191,7 @@ export function AdminResourcesPage() {
           </table>
         </div>
       </section>
+      {confirmDialog}
     </AppShell>
   )
 }

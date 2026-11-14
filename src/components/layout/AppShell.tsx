@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
 import { roleLabel } from '../../lib/roles'
 import { Button } from '../ui/Button'
+import { useConfirmDialog } from '../ui/ConfirmDialog'
 import { cn } from '../../lib/cn'
 
 const NAV = [
@@ -17,18 +18,21 @@ const NAV = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const [busy, setBusy] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   if (!user) return <>{children}</>
 
-  async function handleLogout() {
-    setBusy(true)
-    try {
-      await logout()
-      navigate('/login')
-    } finally {
-      setBusy(false)
-    }
+  function requestLogout() {
+    ask({
+      title: 'Log out?',
+      description: 'You will need to sign in again to access the admin console.',
+      confirmLabel: 'Log out',
+      tone: 'danger',
+      onConfirm: async () => {
+        await logout()
+        navigate('/login')
+      },
+    })
   }
 
   return (
@@ -70,8 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Button
             variant="secondary"
             className="ml-2 min-h-10 px-3 text-sm"
-            loading={busy}
-            onClick={() => void handleLogout()}
+            onClick={requestLogout}
           >
             Log out
           </Button>
@@ -102,6 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
         {children}
       </main>
+      {confirmDialog}
     </div>
   )
 }
