@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { PlusIcon, XIcon } from '@phosphor-icons/react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { DateField } from '../../components/ui/DateField'
+import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
+import { isPastIsoDate } from '../../lib/dates'
 import { roleLabel, type UserRole } from '../../lib/roles'
 
 type Detail = {
@@ -27,12 +31,41 @@ type Detail = {
   access: { viewFull: boolean; domain: string }
 }
 
+type CompanyProject = {
+  id: string
+  title: string
+  field: string
+  status: string
+  isPaid: boolean
+  currency: string | null
+  deadline: string | null
+  createdAt: string
+}
+
+function verificationTone(status: string) {
+  switch (status) {
+    case 'approved':
+      return 'success' as const
+    case 'pending':
+      return 'waiting' as const
+    default:
+      return 'danger' as const
+  }
+}
+
 export function AdminUserDetailPage() {
   const { id } = useParams()
   const { can } = useAuth()
   const [data, setData] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [showProjectForm, setShowProjectForm] = useState(false)
+  const [creatingProject, setCreatingProject] = useState(false)
+  const [projectDeadline, setProjectDeadline] = useState('')
+  const [projects, setProjects] = useState<CompanyProject[]>([])
+  const [projectsLoading, setProjectsLoading] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
@@ -48,9 +81,31 @@ export function AdminUserDetailPage() {
     }
   }, [id])
 
+  const loadProjects = useCallback(async (companyId: string) => {
+    setProjectsLoading(true)
+    try {
+      const res = await api<{ projects: CompanyProject[] }>(
+        `/admin/companies/${companyId}/projects`,
+      )
+      setProjects(res.projects)
+    } catch {
+      setProjects([])
+    } finally {
+      setProjectsLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (data?.user.role === 'company') {
+      void loadProjects(data.user.id)
+    } else {
+      setProjects([])
+    }
+  }, [data?.user.id, data?.user.role, loadProjects])
 
   function setStatus(status: 'active' | 'suspended') {
     if (!data) return
@@ -141,6 +196,94 @@ export function AdminUserDetailPage() {
     'companies.suspend',
   ])
   const canVerify = can(['companies.verify', 'companies.suspend'])
+  const canCreateProject = can(['projects.moderate', 'companies.verify'])
+  const canEditProfile = Boolean(data?.access.viewFull)
+
+  async function onSaveProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!data || !canEditProfile) return
+    const fd = new FormData(e.currentTarget)
+    setSavingProfile(true)
+    try {
+      let body: Record<string, unknown> = {}
+      if (data.user.role === 'student') {
+        body = {
+          displayName: String(fd.get('displayName') ?? '').trim(),
+          major: String(fd.get('major') ?? '').trim() || null,
+          strengths: String(fd.get('strengths') ?? '').trim() || null,
+          lastCreativeProject:
+            String(fd.get('lastCreativeProject') ?? '').trim() || null,
+          headline: String(fd.get('headline') ?? '').trim() || null,
+        }
+      } else if (data.user.role === 'parent') {
+        body = {
+          displayName: String(fd.get('displayName') ?? '').trim(),
+        }
+      } else if (data.user.role === 'company') {
+        body = {
+          companyName: String(fd.get('companyName') ?? '').trim(),
+          website: String(fd.get('website') ?? '').trim() || null,
+          details: String(fd.get('details') ?? '').trim() || null,
+        }
+      }
+      await api(`/admin/users/${data.user.id}/profile`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      })
+      toast.success('Profile updated.')
+      setEditing(false)
+      await load()
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not save profile.',
+      )
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function onCreateProject(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!data || data.user.role !== 'company') return
+    const form = e.currentTarget
+    const fd = new FormData(form)
+    const labels = String(fd.get('labels') ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (projectDeadline && isPastIsoDate(projectDeadline)) {
+      toast.error('Deadline cannot be in the past.')
+      return
+    }
+    setCreatingProject(true)
+    try {
+      await api(`/admin/companies/${data.user.id}/projects`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: String(fd.get('title') ?? '').trim(),
+          field: String(fd.get('field') ?? '').trim(),
+          description: String(fd.get('description') ?? '').trim(),
+          deliverables: String(fd.get('deliverables') ?? '').trim(),
+          deadline: projectDeadline.trim() || undefined,
+          isPaid: fd.get('isPaid') === 'on',
+          currency: 'USD',
+          labels,
+          publish: true,
+        }),
+      })
+      toast.success('Project created for this company.')
+      form.reset()
+      setProjectDeadline('')
+      setShowProjectForm(false)
+      await loadProjects(data.user.id)
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not create project.',
+      )
+    } finally {
+      setCreatingProject(false)
+    }
+  }
 
   const titleName =
     data?.user.role === 'company'
@@ -148,6 +291,10 @@ export function AdminUserDetailPage() {
       : String(
           data?.profile?.display_name ?? data?.user.username ?? 'Profile',
         )
+
+  const verificationStatus = String(
+    data?.profile?.verification_status ?? 'pending',
+  )
 
   return (
     <AppShell>
@@ -240,78 +387,162 @@ export function AdminUserDetailPage() {
 
             {data.user.role === 'student' && data.profile ? (
               <section>
-                <h2 className="text-lg font-semibold text-ink">
-                  Student profile
-                </h2>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-ink-muted">Display name</dt>
-                    <dd className="text-ink">
-                      {String(data.profile.display_name ?? '—')}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-ink-muted">Major</dt>
-                    <dd className="text-ink">
-                      {String(data.profile.major ?? '—')}
-                    </dd>
-                  </div>
-                  {data.access.viewFull ? (
-                    <>
-                      <div>
-                        <dt className="text-ink-muted">Date of birth</dt>
-                        <dd className="text-ink">
-                          {String(data.profile.date_of_birth ?? '—')}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-ink-muted">Parent email</dt>
-                        <dd className="text-ink">
-                          {String(data.profile.parent_email ?? '—')}
-                        </dd>
-                      </div>
-                    </>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-ink">
+                    Student profile
+                  </h2>
+                  {canEditProfile ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setEditing((v) => !v)}
+                    >
+                      {editing ? 'Cancel edit' : 'Edit profile'}
+                    </Button>
                   ) : null}
-                  <div>
-                    <dt className="text-ink-muted">Public career</dt>
-                    <dd className="text-ink">
-                      {data.profile.public_suspended
-                        ? 'Suspended'
-                        : data.profile.is_public
-                          ? 'Opted in'
-                          : 'Private'}
-                      {data.profile.public_slug
-                        ? ` · /career/${String(data.profile.public_slug)}`
-                        : ''}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-ink-muted">Headline</dt>
-                    <dd className="text-ink">
-                      {String(data.profile.headline ?? '—')}
-                    </dd>
-                  </div>
-                </dl>
-                <p className="mt-4">
-                  <Link
-                    className="text-sm font-medium text-brand hover:underline"
-                    to="/career"
-                  >
-                    Manage career profiles →
-                  </Link>
-                </p>
+                </div>
+                {editing && canEditProfile ? (
+                  <form onSubmit={onSaveProfile} className="mt-4 space-y-3">
+                    <Input
+                      name="displayName"
+                      label="Display name"
+                      required
+                      defaultValue={String(data.profile.display_name ?? '')}
+                    />
+                    <Input
+                      name="major"
+                      label="Major / field"
+                      defaultValue={String(data.profile.major ?? '')}
+                    />
+                    <Input
+                      name="headline"
+                      label="Headline"
+                      defaultValue={String(data.profile.headline ?? '')}
+                    />
+                    <label className="block space-y-1.5 text-sm">
+                      <span className="font-semibold text-ink">Strengths</span>
+                      <textarea
+                        name="strengths"
+                        rows={3}
+                        defaultValue={String(data.profile.strengths ?? '')}
+                        className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+                      />
+                    </label>
+                    <label className="block space-y-1.5 text-sm">
+                      <span className="font-semibold text-ink">
+                        Last creative project
+                      </span>
+                      <textarea
+                        name="lastCreativeProject"
+                        rows={3}
+                        defaultValue={String(
+                          data.profile.last_creative_project ?? '',
+                        )}
+                        className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+                      />
+                    </label>
+                    <Button type="submit" disabled={savingProfile}>
+                      {savingProfile ? 'Saving…' : 'Save profile'}
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                      <div>
+                        <dt className="text-ink-muted">Display name</dt>
+                        <dd className="text-ink">
+                          {String(data.profile.display_name ?? '—')}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-ink-muted">Major</dt>
+                        <dd className="text-ink">
+                          {String(data.profile.major ?? '—')}
+                        </dd>
+                      </div>
+                      {data.access.viewFull ? (
+                        <>
+                          <div>
+                            <dt className="text-ink-muted">Date of birth</dt>
+                            <dd className="text-ink">
+                              {String(data.profile.date_of_birth ?? '—')}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-ink-muted">Parent email</dt>
+                            <dd className="text-ink">
+                              {String(data.profile.parent_email ?? '—')}
+                            </dd>
+                          </div>
+                        </>
+                      ) : null}
+                      <div>
+                        <dt className="text-ink-muted">Public career</dt>
+                        <dd className="text-ink">
+                          {data.profile.public_suspended
+                            ? 'Suspended'
+                            : data.profile.is_public
+                              ? 'Opted in'
+                              : 'Private'}
+                          {data.profile.public_slug
+                            ? ` · /career/${String(data.profile.public_slug)}`
+                            : ''}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-ink-muted">Headline</dt>
+                        <dd className="text-ink">
+                          {String(data.profile.headline ?? '—')}
+                        </dd>
+                      </div>
+                    </dl>
+                    <p className="mt-4">
+                      <Link
+                        className="text-sm font-medium text-brand hover:underline"
+                        to="/career"
+                      >
+                        Manage career profiles →
+                      </Link>
+                    </p>
+                  </>
+                )}
               </section>
             ) : null}
 
             {data.user.role === 'parent' && data.profile ? (
               <section>
-                <h2 className="text-lg font-semibold text-ink">
-                  Parent profile
-                </h2>
-                <p className="mt-2 text-sm text-ink">
-                  Display name:{' '}
-                  {String(data.profile.display_name ?? '—')}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-ink">
+                    Parent profile
+                  </h2>
+                  {canEditProfile ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setEditing((v) => !v)}
+                    >
+                      {editing ? 'Cancel edit' : 'Edit profile'}
+                    </Button>
+                  ) : null}
+                </div>
+                {editing && canEditProfile ? (
+                  <form onSubmit={onSaveProfile} className="mt-4 space-y-3">
+                    <Input
+                      name="displayName"
+                      label="Display name"
+                      required
+                      defaultValue={String(data.profile.display_name ?? '')}
+                    />
+                    <Button type="submit" disabled={savingProfile}>
+                      {savingProfile ? 'Saving…' : 'Save profile'}
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="mt-2 text-sm text-ink">
+                    Display name:{' '}
+                    {String(data.profile.display_name ?? '—')}
+                  </p>
+                )}
                 <h3 className="mt-6 text-sm font-semibold text-ink">
                   Linked children
                 </h3>
@@ -338,68 +569,273 @@ export function AdminUserDetailPage() {
 
             {data.user.role === 'company' && data.profile ? (
               <section>
-                <h2 className="text-lg font-semibold text-ink">
-                  Company profile
-                </h2>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-ink-muted">Company</dt>
-                    <dd className="text-ink">
-                      {String(data.profile.company_name ?? '—')}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-ink-muted">Verification</dt>
-                    <dd>
-                      <Chip tone="neutral">
-                        {String(data.profile.verification_status ?? '—')}
-                      </Chip>
-                    </dd>
-                  </div>
-                  {data.access.viewFull ? (
-                    <>
-                      <div>
-                        <dt className="text-ink-muted">Website</dt>
-                        <dd className="break-all text-ink">
-                          {String(data.profile.website ?? '—')}
-                        </dd>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <dt className="text-ink-muted">Details</dt>
-                        <dd className="whitespace-pre-wrap text-ink">
-                          {String(data.profile.details ?? '—')}
-                        </dd>
-                      </div>
-                    </>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-ink">
+                    Company profile
+                  </h2>
+                  {canEditProfile ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setEditing((v) => !v)}
+                    >
+                      {editing ? 'Cancel edit' : 'Edit profile'}
+                    </Button>
                   ) : null}
-                </dl>
+                </div>
+
+                {editing && canEditProfile ? (
+                  <form onSubmit={onSaveProfile} className="mt-4 space-y-3">
+                    <Input
+                      name="companyName"
+                      label="Company name"
+                      required
+                      defaultValue={String(data.profile.company_name ?? '')}
+                    />
+                    <Input
+                      name="website"
+                      label="Website"
+                      type="url"
+                      defaultValue={String(data.profile.website ?? '')}
+                    />
+                    <label className="block space-y-1.5 text-sm">
+                      <span className="font-semibold text-ink">Details</span>
+                      <textarea
+                        name="details"
+                        rows={4}
+                        defaultValue={String(data.profile.details ?? '')}
+                        className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+                      />
+                    </label>
+                    <Button type="submit" disabled={savingProfile}>
+                      {savingProfile ? 'Saving…' : 'Save profile'}
+                    </Button>
+                  </form>
+                ) : (
+                  <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-ink-muted">Company</dt>
+                      <dd className="text-ink">
+                        {String(data.profile.company_name ?? '—')}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-muted">Verification</dt>
+                      <dd>
+                        <Chip tone={verificationTone(verificationStatus)}>
+                          {verificationStatus}
+                        </Chip>
+                      </dd>
+                    </div>
+                    {data.access.viewFull ? (
+                      <>
+                        <div>
+                          <dt className="text-ink-muted">Website</dt>
+                          <dd className="break-all text-ink">
+                            {String(data.profile.website ?? '—')}
+                          </dd>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <dt className="text-ink-muted">Details</dt>
+                          <dd className="whitespace-pre-wrap text-ink">
+                            {String(data.profile.details ?? '—')}
+                          </dd>
+                        </div>
+                      </>
+                    ) : null}
+                  </dl>
+                )}
+
                 {canVerify ? (
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setCompanyVerification('approved')}
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => setCompanyVerification('rejected')}
-                    >
-                      Reject
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => setCompanyVerification('suspended')}
-                    >
-                      Suspend posting
-                    </Button>
+                    {verificationStatus === 'pending' ? (
+                      <>
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setCompanyVerification('approved')}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => setCompanyVerification('rejected')}
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    ) : null}
+                    {verificationStatus === 'approved' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => setCompanyVerification('suspended')}
+                      >
+                        Suspend posting
+                      </Button>
+                    ) : null}
+                    {verificationStatus === 'rejected' ||
+                    verificationStatus === 'suspended' ? (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setCompanyVerification('approved')}
+                      >
+                        {verificationStatus === 'suspended'
+                          ? 'Restore approval'
+                          : 'Approve'}
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
+
+                <div className="mt-8 border-t border-line pt-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-semibold text-ink">
+                        Company projects
+                      </h3>
+                      <p className="mt-0.5 text-sm text-ink-muted">
+                        Projects this company created, including ones you post
+                        for them.
+                      </p>
+                    </div>
+                    {canCreateProject ? (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setShowProjectForm((v) => !v)
+                          if (showProjectForm) setProjectDeadline('')
+                        }}
+                      >
+                        {showProjectForm ? (
+                          <>
+                            <XIcon className="h-4 w-4" />
+                            Cancel
+                          </>
+                        ) : (
+                          <>
+                            <PlusIcon className="h-4 w-4" weight="bold" />
+                            Create project
+                          </>
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {showProjectForm && canCreateProject ? (
+                    <form
+                      onSubmit={onCreateProject}
+                      className="mt-4 space-y-3 rounded-md border border-line bg-paper/50 p-4"
+                    >
+                      <Input
+                        name="title"
+                        label="Title"
+                        required
+                        helperText="Shown in the student catalogue."
+                      />
+                      <Input
+                        name="field"
+                        label="Field"
+                        required
+                        helperText="e.g. Design, Technology, Business"
+                      />
+                      <label className="block space-y-1.5 text-sm">
+                        <span className="font-semibold text-ink">
+                          Description
+                        </span>
+                        <p className="text-ink-muted">
+                          Context and goals for the student.
+                        </p>
+                        <textarea
+                          name="description"
+                          required
+                          rows={3}
+                          className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+                        />
+                      </label>
+                      <label className="block space-y-1.5 text-sm">
+                        <span className="font-semibold text-ink">
+                          Deliverables
+                        </span>
+                        <p className="text-ink-muted">
+                          Concrete outputs the student must submit.
+                        </p>
+                        <textarea
+                          name="deliverables"
+                          required
+                          rows={3}
+                          className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+                        />
+                      </label>
+                      <DateField
+                        name="deadline"
+                        label="Deadline"
+                        tip="Cannot be in the past."
+                        helperText="Leave blank if flexible."
+                        value={projectDeadline}
+                        onChange={(e) => setProjectDeadline(e.target.value)}
+                        disallowPast
+                      />
+                      <Input
+                        name="labels"
+                        label="Labels"
+                        placeholder="Comma-separated"
+                        helperText="Optional discovery tags."
+                      />
+                      <label className="flex items-center gap-2 text-sm text-ink">
+                        <input type="checkbox" name="isPaid" />
+                        Paid project (currency fixed to USD)
+                      </label>
+                      <Button type="submit" disabled={creatingProject}>
+                        {creatingProject ? 'Creating…' : 'Publish project'}
+                      </Button>
+                    </form>
+                  ) : null}
+
+                  {projectsLoading ? (
+                    <p className="mt-4 text-sm text-ink-muted">
+                      Loading projects…
+                    </p>
+                  ) : projects.length === 0 ? (
+                    <p className="mt-4 text-sm text-ink-muted">
+                      No projects yet. Use Create project to post one on their
+                      behalf.
+                    </p>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-line rounded-md border border-line">
+                      {projects.map((p) => (
+                        <li
+                          key={p.id}
+                          className="flex flex-wrap items-start justify-between gap-2 px-3 py-3"
+                        >
+                          <div>
+                            <p className="text-sm font-medium text-ink">
+                              {p.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              {p.field}
+                              {p.isPaid ? ' · Paid (USD)' : ' · Unpaid'}
+                              {p.deadline
+                                ? ` · Due ${new Date(p.deadline).toLocaleDateString()}`
+                                : ''}
+                            </p>
+                          </div>
+                          <Chip
+                            tone={
+                              p.status === 'published' ? 'success' : 'neutral'
+                            }
+                          >
+                            {p.status}
+                          </Chip>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </section>
             ) : null}
           </div>

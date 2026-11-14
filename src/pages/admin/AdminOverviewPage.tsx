@@ -203,7 +203,7 @@ export function AdminOverviewPage() {
         <section className="rounded-lg border border-line bg-surface p-5 lg:col-span-3">
           <h2 className="text-lg font-semibold text-ink">Recent activity</h2>
           <p className="mt-1 text-sm text-ink-muted">
-            Latest platform events and administrative actions.
+            Last 10 platform events and administrative actions.
           </p>
 
           {!data ? (
@@ -213,28 +213,36 @@ export function AdminOverviewPage() {
               No audit events yet, or you don’t have audit.view privilege.
             </p>
           ) : (
-            <ul className="mt-4 divide-y divide-line">
-              {data.recentActivity.map((ev) => (
-                <li
-                  key={ev.id}
-                  className="flex flex-wrap items-start justify-between gap-2 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium capitalize text-ink">
-                      {formatAction(ev.action)}
-                    </p>
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      {ev.targetType}
-                      {ev.actorUsername ? ` · by @${ev.actorUsername}` : ''}
-                      {ev.reason ? ` · ${ev.reason}` : ''}
-                    </p>
-                  </div>
-                  <time className="text-xs text-ink-subtle">
-                    {new Date(ev.createdAt).toLocaleString()}
-                  </time>
-                </li>
-              ))}
-            </ul>
+            <div
+              className={`mt-4 ${
+                data.recentActivity.length > 4
+                  ? 'max-h-[14.5rem] overflow-y-auto scrollbar-thin pr-1'
+                  : ''
+              }`}
+            >
+              <ul className="divide-y divide-line">
+                {data.recentActivity.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex flex-wrap items-start justify-between gap-2 py-3"
+                  >
+                    <div>
+                      <p className="text-sm font-medium capitalize text-ink">
+                        {formatAction(ev.action)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {ev.targetType}
+                        {ev.actorUsername ? ` · by @${ev.actorUsername}` : ''}
+                        {ev.reason ? ` · ${ev.reason}` : ''}
+                      </p>
+                    </div>
+                    <time className="text-xs text-ink-subtle">
+                      {new Date(ev.createdAt).toLocaleString()}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
       </div>
