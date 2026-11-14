@@ -15,9 +15,12 @@ export const NAV_PERMISSIONS: Record<string, string[]> = {
   '/': [], // overview visible to any staff
   '/users': ['users.list', 'students.list', 'parents.list', 'companies.list'],
   '/companies': ['companies.list'],
+  '/projects': ['projects.moderate'],
+  '/subscriptions': ['billing.view', 'billing.manage'],
   '/survey': ['survey.manage'],
   '/career': ['career.list'],
   '/resources': ['resources.manage'],
+  '/leads': ['resources.manage'],
   '/staff': ['staff.list', 'staff.create', 'staff.manage_permissions'],
   '/profile': [], // any staff can open their own profile
 }

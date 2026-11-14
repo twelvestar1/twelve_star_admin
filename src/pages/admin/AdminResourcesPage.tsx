@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { Select } from '../../components/ui/Select'
 import { toast } from '../../components/ui/Toast'
-import { ApiError, api } from '../../lib/api'
+import { ApiError, api, apiUpload } from '../../lib/api'
 
 type ResourceRow = {
   id: string
@@ -14,6 +16,12 @@ type ResourceRow = {
   access: string
   category: string
   published: boolean
+  description?: string
+  urlOrKey?: string
+  intro?: string | null
+  coverUrl?: string | null
+  coverRaw?: string | null
+  tags?: string[]
 }
 
 type MentorRow = {
@@ -21,12 +29,160 @@ type MentorRow = {
   name: string
   field: string
   published: boolean
+  bio?: string
+  photoKey?: string | null
+  photoUrl?: string | null
+}
+
+const MENTOR_FIELDS = [
+  'Technology/AI',
+  'Medicine & Health',
+  'Engineering',
+  'Business & Finance',
+  'Creative Arts & Media',
+  'Law & Public Policy',
+  'Education & Social Impact',
+]
+
+function parseTags(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((t) => t.replace(/^#/, '').trim())
+    .filter(Boolean)
+}
+
+function TagPills({
+  tags,
+  onRemove,
+}: {
+  tags: string[]
+  onRemove?: (tag: string) => void
+}) {
+  if (!tags.length) return null
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {tags.map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex items-center gap-1 rounded-full border border-brand/20 bg-accent-subtle px-2.5 py-0.5 text-xs font-semibold text-brand"
+        >
+          #{tag}
+          {onRemove ? (
+            <button
+              type="button"
+              className="text-brand/70 hover:text-danger"
+              aria-label={`Remove ${tag}`}
+              onClick={() => onRemove(tag)}
+            >
+              ×
+            </button>
+          ) : null}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function ImagePicker({
+  label,
+  category,
+  value,
+  onChange,
+}: {
+  label: string
+  category: 'resources' | 'mentors'
+  value: string
+  onChange: (url: string) => void
+}) {
+  const [uploading, setUploading] = useState(false)
+
+  async function onFile(file: File | null) {
+    if (!file) return
+    setUploading(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('category', category)
+      const res = await apiUpload<{ key: string; url: string | null }>(
+        '/admin/media',
+        fd,
+      )
+      if (!res.url) throw new Error('Upload succeeded but no URL returned')
+      onChange(res.url)
+      toast.success('Image uploaded.')
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not upload image.',
+      )
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-paper/50 p-3">
+      <p className="text-sm font-semibold text-ink">{label}</p>
+      <p className="text-xs text-ink-muted">
+        Optional. Upload a file or paste a public image URL. Preview updates
+        live.
+      </p>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="h-24 w-36 overflow-hidden rounded-md border border-dashed border-line bg-surface">
+          {value ? (
+            <img src={value} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-ink-subtle">
+              No preview
+            </div>
+          )}
+        </div>
+        <div className="min-w-[14rem] flex-1 space-y-2">
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="block w-full text-sm text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent-subtle file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand"
+            disabled={uploading}
+            onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
+          />
+          <Input
+            label="Or image URL"
+            type="url"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="https://…"
+            helperText={uploading ? 'Uploading…' : 'Leave blank for no image.'}
+          />
+          {value ? (
+            <Button
+              type="button"
+              variant="tertiary"
+              className="!min-h-8 !px-2 !text-sm"
+              onClick={() => onChange('')}
+            >
+              Clear image
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function AdminResourcesPage() {
   const [resources, setResources] = useState<ResourceRow[]>([])
   const [mentors, setMentors] = useState<MentorRow[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [editingResource, setEditingResource] = useState<ResourceRow | null>(
+    null,
+  )
+  const [editingMentor, setEditingMentor] = useState<MentorRow | null>(null)
+  const [showResourceForm, setShowResourceForm] = useState(false)
+  const [showMentorForm, setShowMentorForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [coverUrl, setCoverUrl] = useState('')
+  const [tagInput, setTagInput] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [mentorPhoto, setMentorPhoto] = useState('')
   const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
@@ -51,6 +207,65 @@ export function AdminResourcesPage() {
     void load()
   }, [load])
 
+  const resourceFormTitle = useMemo(
+    () => (editingResource ? 'Edit library item' : 'New library item'),
+    [editingResource],
+  )
+
+  function openCreateResource() {
+    setEditingResource(null)
+    setCoverUrl('')
+    setTags([])
+    setTagInput('')
+    setShowResourceForm(true)
+    setShowMentorForm(false)
+    setEditingMentor(null)
+  }
+
+  function openEditResource(row: ResourceRow) {
+    setEditingResource(row)
+    setCoverUrl(row.coverUrl ?? row.coverRaw ?? '')
+    setTags(row.tags ?? [])
+    setTagInput('')
+    setShowResourceForm(true)
+    setShowMentorForm(false)
+    setEditingMentor(null)
+  }
+
+  function openCreateMentor() {
+    setEditingMentor(null)
+    setMentorPhoto('')
+    setShowMentorForm(true)
+    setShowResourceForm(false)
+    setEditingResource(null)
+  }
+
+  function openEditMentor(row: MentorRow) {
+    setEditingMentor(row)
+    setMentorPhoto(row.photoUrl ?? row.photoKey ?? '')
+    setShowMentorForm(true)
+    setShowResourceForm(false)
+    setEditingResource(null)
+  }
+
+  function closeForms() {
+    setShowResourceForm(false)
+    setShowMentorForm(false)
+    setEditingResource(null)
+    setEditingMentor(null)
+    setCoverUrl('')
+    setTags([])
+    setTagInput('')
+    setMentorPhoto('')
+  }
+
+  function addTagFromInput() {
+    const next = parseTags(tagInput)
+    if (!next.length) return
+    setTags((prev) => Array.from(new Set([...prev, ...next])).slice(0, 12))
+    setTagInput('')
+  }
+
   function toggleResource(row: ResourceRow) {
     const next = !row.published
     ask({
@@ -66,16 +281,10 @@ export function AdminResourcesPage() {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
-          toast.success({
-            title: next ? 'Resource published' : 'Resource unpublished',
-            message: row.title,
-          })
+          toast.success(next ? 'Resource published' : 'Resource unpublished')
           await load()
         } catch (err) {
-          const message =
-            err instanceof ApiError ? err.message : 'Update failed'
-          setError(message)
-          toast.error(message)
+          toast.error(err instanceof ApiError ? err.message : 'Update failed')
         }
       },
     })
@@ -96,26 +305,119 @@ export function AdminResourcesPage() {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
-          toast.success({
-            title: next ? 'Mentor published' : 'Mentor unpublished',
-            message: row.name,
-          })
+          toast.success(next ? 'Mentor published' : 'Mentor unpublished')
           await load()
         } catch (err) {
-          const message =
-            err instanceof ApiError ? err.message : 'Update failed'
-          setError(message)
-          toast.error(message)
+          toast.error(err instanceof ApiError ? err.message : 'Update failed')
         }
       },
     })
   }
 
+  async function onSaveResource(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const fd = new FormData(form)
+    const fromInput = parseTags(String(fd.get('tags') ?? ''))
+    const finalTags = Array.from(new Set([...tags, ...fromInput])).slice(0, 12)
+    setSaving(true)
+    try {
+      const body = {
+        title: String(fd.get('title') ?? '').trim(),
+        description: String(fd.get('description') ?? '').trim(),
+        type: String(fd.get('type') ?? 'document'),
+        urlOrKey: String(fd.get('urlOrKey') ?? '').trim(),
+        category: String(fd.get('category') ?? '').trim(),
+        access: String(fd.get('access') ?? 'free'),
+        intro: String(fd.get('intro') ?? '').trim() || null,
+        coverUrl: coverUrl.trim() || null,
+        tags: finalTags,
+        published: fd.get('published') === 'on',
+      }
+      if (editingResource) {
+        await api(`/admin/resources/${editingResource.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        })
+        toast.success('Content updated.')
+      } else {
+        await api('/admin/resources', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...body,
+            intro: body.intro || undefined,
+            coverUrl: body.coverUrl || undefined,
+          }),
+        })
+        toast.success('Content added to the library.')
+      }
+      closeForms()
+      await load()
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not save resource.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function onSaveMentor(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    setSaving(true)
+    try {
+      const body = {
+        name: String(fd.get('name') ?? '').trim(),
+        field: String(fd.get('field') ?? '').trim(),
+        bio: String(fd.get('bio') ?? '').trim(),
+        photoKey: mentorPhoto.trim() || null,
+        published: fd.get('published') === 'on',
+      }
+      if (editingMentor) {
+        await api(`/admin/mentors/${editingMentor.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        })
+        toast.success('Mentor updated.')
+      } else {
+        await api('/admin/mentors', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...body,
+            photoKey: body.photoKey || undefined,
+          }),
+        })
+        toast.success('Mentor added.')
+      }
+      closeForms()
+      await load()
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not save mentor.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <AppShell>
       <PageHeader
-        title="Resources & mentors"
-        description="Publish free and premium library items, and manage the mentor gallery."
+        title="Career content"
+        description="Upload free or premium videos and documents. Students subscribe for premium access."
+        actions={
+          <Button
+            type="button"
+            onClick={() =>
+              showResourceForm && !editingResource
+                ? closeForms()
+                : openCreateResource()
+            }
+          >
+            {showResourceForm && !editingResource ? 'Cancel' : 'Add content'}
+          </Button>
+        }
       />
 
       {error ? (
@@ -124,8 +426,139 @@ export function AdminResourcesPage() {
         </p>
       ) : null}
 
+      {showResourceForm ? (
+        <form
+          key={editingResource?.id ?? 'new-resource'}
+          onSubmit={onSaveResource}
+          className="mt-6 space-y-3 rounded-lg border border-line bg-surface p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink">
+              {resourceFormTitle}
+            </h2>
+            <Button type="button" variant="tertiary" onClick={closeForms}>
+              Close
+            </Button>
+          </div>
+          <Input
+            name="title"
+            label="Title"
+            required
+            defaultValue={editingResource?.title ?? ''}
+          />
+          <label className="block space-y-1.5 text-sm">
+            <span className="font-semibold text-ink">Long description</span>
+            <p className="text-ink-muted">
+              Full detail shown on the content page after click.
+            </p>
+            <textarea
+              name="description"
+              required
+              rows={4}
+              defaultValue={editingResource?.description ?? ''}
+              className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select
+              name="type"
+              label="Type"
+              required
+              defaultValue={editingResource?.type ?? 'document'}
+              options={[
+                { value: 'document', label: 'Document' },
+                { value: 'video', label: 'Video' },
+              ]}
+            />
+            <Select
+              name="access"
+              label="Access"
+              required
+              defaultValue={editingResource?.access ?? 'free'}
+              options={[
+                { value: 'free', label: 'Free' },
+                { value: 'premium', label: 'Premium (subscription)' },
+              ]}
+            />
+          </div>
+          <Input
+            name="category"
+            label="Category"
+            required
+            defaultValue={editingResource?.category ?? ''}
+            helperText="e.g. Careers, Soft skills, Portfolio"
+          />
+          <Input
+            name="urlOrKey"
+            label="Content URL or storage key"
+            required
+            defaultValue={editingResource?.urlOrKey ?? ''}
+            helperText="Public link to the video/document, or storage object key."
+          />
+          <ImagePicker
+            label="Cover image (optional)"
+            category="resources"
+            value={coverUrl}
+            onChange={setCoverUrl}
+          />
+          <Input
+            name="intro"
+            label="Short description"
+            defaultValue={editingResource?.intro ?? ''}
+            helperText="Card teaser — one or two sentences."
+          />
+          <div className="space-y-2">
+            <Input
+              name="tags"
+              label="Tags / hashtags"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault()
+                  addTagFromInput()
+                }
+              }}
+              placeholder="careers, portfolio"
+              helperText="Press Enter to add. Shown as pills."
+            />
+            <TagPills
+              tags={tags}
+              onRemove={(tag) =>
+                setTags((prev) => prev.filter((t) => t !== tag))
+              }
+            />
+            {tagInput.trim() ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="!min-h-8 !px-3 !text-sm"
+                onClick={addTagFromInput}
+              >
+                Add tags
+              </Button>
+            ) : null}
+          </div>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              name="published"
+              defaultChecked={editingResource?.published ?? true}
+            />
+            Published
+          </label>
+          <Button type="submit" disabled={saving}>
+            {saving
+              ? 'Saving…'
+              : editingResource
+                ? 'Save changes'
+                : 'Save content'}
+          </Button>
+        </form>
+      ) : null}
+
       <section className="mt-8">
-        <h2 className="text-lg font-semibold text-ink">Resources</h2>
+        <h2 className="text-lg font-semibold text-ink">Library</h2>
         <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -138,70 +571,229 @@ export function AdminResourcesPage() {
               </tr>
             </thead>
             <tbody>
-              {resources.map((r) => (
-                <tr key={r.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 font-medium text-ink">
-                    {r.title}
-                    <p className="text-ink-muted">{r.category}</p>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">{r.type}</td>
-                  <td className="px-4 py-3 text-ink-muted">{r.access}</td>
-                  <td className="px-4 py-3">
-                    <Chip tone={r.published ? 'success' : 'neutral'}>
-                      {r.published ? 'Published' : 'Draft'}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="!min-h-9 !px-3 !text-sm"
-                      onClick={() => toggleResource(r)}
-                    >
-                      {r.published ? 'Unpublish' : 'Publish'}
-                    </Button>
+              {resources.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-4 py-8 text-center text-ink-muted"
+                  >
+                    No content yet. Use Add content to upload free or premium
+                    items.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                resources.map((r) => (
+                  <tr key={r.id} className="border-b border-line last:border-0">
+                    <td className="px-4 py-3 font-medium text-ink">
+                      <div className="flex items-start gap-3">
+                        <div className="h-12 w-16 shrink-0 overflow-hidden rounded-md border border-line bg-paper">
+                          {r.coverUrl ? (
+                            <img
+                              src={r.coverUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-[10px] text-ink-subtle">
+                              No img
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <p>{r.title}</p>
+                          <p className="text-ink-muted">{r.category}</p>
+                          <TagPills tags={r.tags ?? []} />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-ink-muted">{r.type}</td>
+                    <td className="px-4 py-3">
+                      <Chip
+                        tone={r.access === 'premium' ? 'waiting' : 'success'}
+                      >
+                        {r.access}
+                      </Chip>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Chip tone={r.published ? 'success' : 'neutral'}>
+                        {r.published ? 'Published' : 'Draft'}
+                      </Chip>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          onClick={() => openEditResource(r)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          onClick={() => toggleResource(r)}
+                        >
+                          {r.published ? 'Unpublish' : 'Publish'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </section>
 
       <section className="mt-10">
-        <h2 className="text-lg font-semibold text-ink">Mentors</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-ink">Mentor gallery</h2>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              showMentorForm && !editingMentor
+                ? closeForms()
+                : openCreateMentor()
+            }
+          >
+            {showMentorForm && !editingMentor ? 'Cancel' : 'Add mentor'}
+          </Button>
+        </div>
+
+        {showMentorForm ? (
+          <form
+            key={editingMentor?.id ?? 'new-mentor'}
+            onSubmit={onSaveMentor}
+            className="mt-4 space-y-3 rounded-lg border border-line bg-surface p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-ink">
+                {editingMentor ? 'Edit mentor' : 'New mentor'}
+              </h3>
+              <Button type="button" variant="tertiary" onClick={closeForms}>
+                Close
+              </Button>
+            </div>
+            <Input
+              name="name"
+              label="Name"
+              required
+              defaultValue={editingMentor?.name ?? ''}
+            />
+            <Select
+              name="field"
+              label="Field"
+              required
+              defaultValue={editingMentor?.field ?? MENTOR_FIELDS[0]}
+              options={MENTOR_FIELDS.map((f) => ({ value: f, label: f }))}
+            />
+            <ImagePicker
+              label="Mentor photo (optional)"
+              category="mentors"
+              value={mentorPhoto}
+              onChange={setMentorPhoto}
+            />
+            <label className="block space-y-1.5 text-sm">
+              <span className="font-semibold text-ink">Bio</span>
+              <textarea
+                name="bio"
+                required
+                rows={3}
+                defaultValue={editingMentor?.bio ?? ''}
+                className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                name="published"
+                defaultChecked={editingMentor?.published ?? true}
+              />
+              Published
+            </label>
+            <Button type="submit" disabled={saving}>
+              {saving
+                ? 'Saving…'
+                : editingMentor
+                  ? 'Save changes'
+                  : 'Save mentor'}
+            </Button>
+          </form>
+        ) : null}
+
         <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Mentor</th>
                 <th className="px-4 py-3">Field</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {mentors.map((m) => (
-                <tr key={m.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 font-medium text-ink">{m.name}</td>
-                  <td className="px-4 py-3 text-ink-muted">{m.field}</td>
-                  <td className="px-4 py-3">
-                    <Chip tone={m.published ? 'success' : 'neutral'}>
-                      {m.published ? 'Published' : 'Draft'}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="!min-h-9 !px-3 !text-sm"
-                      onClick={() => toggleMentor(m)}
-                    >
-                      {m.published ? 'Unpublish' : 'Publish'}
-                    </Button>
+              {mentors.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="px-4 py-8 text-center text-ink-muted"
+                  >
+                    No mentors yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                mentors.map((m) => (
+                  <tr key={m.id} className="border-b border-line last:border-0">
+                    <td className="px-4 py-3 font-medium text-ink">
+                      <div className="flex items-center gap-3">
+                        <div className="h-11 w-11 overflow-hidden rounded-full border border-line bg-paper">
+                          {m.photoUrl ? (
+                            <img
+                              src={m.photoUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-xs font-semibold text-brand">
+                              {m.name.slice(0, 1)}
+                            </div>
+                          )}
+                        </div>
+                        <span>{m.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-ink-muted">{m.field}</td>
+                    <td className="px-4 py-3">
+                      <Chip tone={m.published ? 'success' : 'neutral'}>
+                        {m.published ? 'Published' : 'Draft'}
+                      </Chip>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          onClick={() => openEditMentor(m)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          onClick={() => toggleMentor(m)}
+                        >
+                          {m.published ? 'Unpublish' : 'Publish'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

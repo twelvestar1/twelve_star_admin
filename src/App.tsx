@@ -2,8 +2,11 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { RequireStaff } from './lib/auth'
 import { AdminCareerPage } from './pages/admin/AdminCareerPage'
 import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
+import { AdminLeadsPage } from './pages/admin/AdminLeadsPage'
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
+import { AdminProjectsPage } from './pages/admin/AdminProjectsPage'
 import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
+import { AdminSubscriptionsPage } from './pages/admin/AdminSubscriptionsPage'
 import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
 import { AdminStaffPage } from './pages/admin/AdminStaffPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
@@ -87,6 +90,30 @@ function App() {
           element={
             <RequireStaff>
               <AdminResourcesPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/projects"
+          element={
+            <RequireStaff>
+              <AdminProjectsPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/subscriptions"
+          element={
+            <RequireStaff>
+              <AdminSubscriptionsPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/leads"
+          element={
+            <RequireStaff>
+              <AdminLeadsPage />
             </RequireStaff>
           }
         />

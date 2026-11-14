@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
   BriefcaseIcon,
   BuildingsIcon,
+  CaretDownIcon,
   ChartBarIcon,
+  CreditCardIcon,
+  EnvelopeSimpleIcon,
+  GearSixIcon,
   GraduationCapIcon,
   ListChecksIcon,
   ShieldCheckIcon,
@@ -49,6 +53,18 @@ const NAV: NavItem[] = [
     section: 'main',
   },
   {
+    to: '/projects',
+    label: 'Projects',
+    icon: BriefcaseIcon,
+    section: 'main',
+  },
+  {
+    to: '/subscriptions',
+    label: 'Subscriptions',
+    icon: CreditCardIcon,
+    section: 'main',
+  },
+  {
     to: '/career',
     label: 'Career profiles',
     icon: ChartBarIcon,
@@ -56,8 +72,14 @@ const NAV: NavItem[] = [
   },
   {
     to: '/resources',
-    label: 'Career resources',
+    label: 'Career content',
     icon: GraduationCapIcon,
+    section: 'main',
+  },
+  {
+    to: '/leads',
+    label: 'Coaching & leads',
+    icon: EnvelopeSimpleIcon,
     section: 'main',
   },
   {
@@ -85,6 +107,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const { ask, dialog: confirmDialog } = useConfirmDialog()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const accountMenuId = useId()
+
+  useEffect(() => {
+    if (!accountOpen) return
+    function onPointerDown(e: MouseEvent) {
+      if (
+        accountRef.current &&
+        !accountRef.current.contains(e.target as Node)
+      ) {
+        setAccountOpen(false)
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setAccountOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [accountOpen])
 
   if (!user) return <>{children}</>
 
@@ -97,6 +143,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const systemNav = nav.filter((i) => i.section === 'system')
 
   function requestLogout() {
+    setAccountOpen(false)
+    setMobileOpen(false)
     ask({
       title: 'Log out?',
       description: 'You will need to sign in again to access the admin console.',
@@ -189,7 +237,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={requestLogout}
-            className="flex w-full min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold text-ink-muted hover:bg-danger-subtle hover:text-danger"
+            className="flex w-full min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold text-danger hover:bg-danger-subtle"
           >
             <SignOutIcon className="h-5 w-5" weight="duotone" />
             Log out
@@ -245,17 +293,69 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Welcome back, {user.username}
               </p>
             </div>
-            <div className="ml-auto flex items-center gap-3">
-              <div className="hidden text-right sm:block">
-                <p className="text-sm font-medium text-ink">{user.username}</p>
-                <p className="text-xs text-ink-muted">{user.email}</p>
-              </div>
-              <span
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white"
-                aria-hidden="true"
+            <div className="relative ml-auto" ref={accountRef}>
+              <button
+                type="button"
+                className="inline-flex min-h-10 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-paper"
+                aria-expanded={accountOpen}
+                aria-haspopup="menu"
+                aria-controls={accountMenuId}
+                onClick={() => setAccountOpen((v) => !v)}
               >
-                {user.username.slice(0, 1).toUpperCase()}
-              </span>
+                <div className="hidden text-right sm:block">
+                  <p className="text-sm font-medium text-ink">{user.username}</p>
+                  <p className="text-xs text-ink-muted">{user.email}</p>
+                </div>
+                <span
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white"
+                  aria-hidden="true"
+                >
+                  {user.username.slice(0, 1).toUpperCase()}
+                </span>
+                <CaretDownIcon
+                  className={cn(
+                    'hidden h-3.5 w-3.5 text-ink-muted transition-transform sm:block',
+                    accountOpen && 'rotate-180',
+                  )}
+                  weight="bold"
+                />
+              </button>
+
+              {accountOpen ? (
+                <div
+                  id={accountMenuId}
+                  role="menu"
+                  className="absolute right-0 mt-2 w-52 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(33,20,58,0.12)]"
+                >
+                  <Link
+                    role="menuitem"
+                    to="/profile"
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
+                    onClick={() => setAccountOpen(false)}
+                  >
+                    <UserCircleIcon className="h-4 w-4" weight="duotone" />
+                    Profile
+                  </Link>
+                  <Link
+                    role="menuitem"
+                    to="/profile"
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
+                    onClick={() => setAccountOpen(false)}
+                  >
+                    <GearSixIcon className="h-4 w-4" weight="duotone" />
+                    Settings
+                  </Link>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-danger hover:bg-danger-subtle"
+                    onClick={requestLogout}
+                  >
+                    <SignOutIcon className="h-4 w-4" weight="duotone" />
+                    Log out
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         </header>
