@@ -10,6 +10,7 @@ import {
   GearSixIcon,
   GraduationCapIcon,
   ListChecksIcon,
+  SparkleIcon,
   ShieldCheckIcon,
   SignOutIcon,
   SquaresFourIcon,
@@ -74,6 +75,12 @@ const NAV: NavItem[] = [
     to: '/resources',
     label: 'Career content',
     icon: GraduationCapIcon,
+    section: 'main',
+  },
+  {
+    to: '/spotlights',
+    label: 'Spotlights',
+    icon: SparkleIcon,
     section: 'main',
   },
   {

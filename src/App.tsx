@@ -6,6 +6,7 @@ import { AdminLeadsPage } from './pages/admin/AdminLeadsPage'
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
 import { AdminProjectsPage } from './pages/admin/AdminProjectsPage'
 import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
+import { AdminSpotlightsPage } from './pages/admin/AdminSpotlightsPage'
 import { AdminSubscriptionsPage } from './pages/admin/AdminSubscriptionsPage'
 import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
 import { AdminStaffPage } from './pages/admin/AdminStaffPage'
@@ -90,6 +91,14 @@ function App() {
           element={
             <RequireStaff>
               <AdminResourcesPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/spotlights"
+          element={
+            <RequireStaff>
+              <AdminSpotlightsPage />
             </RequireStaff>
           }
         />

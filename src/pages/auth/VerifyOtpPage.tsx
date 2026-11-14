@@ -1,8 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
+import { OtpInput } from '../../components/ui/OtpInput'
 import { APP_CONFIG } from '../../config/app'
 import { ApiError } from '../../lib/api'
 import { GuestOnly, useAuth } from '../../lib/auth'
@@ -32,24 +32,35 @@ function Form() {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(state.message ?? null)
   const [pending, setPending] = useState(false)
+  const submittingRef = useRef(false)
 
   const canSubmit = useMemo(
-    () => challengeId.length > 0 && /^\d{4}$/.test(code.trim()),
+    () => challengeId.length > 0 && /^\d{4}$/.test(code),
     [challengeId, code],
   )
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault()
+  async function submitCode(nextCode: string) {
+    if (!challengeId || !/^\d{4}$/.test(nextCode) || submittingRef.current) {
+      return
+    }
+    submittingRef.current = true
     setError(null)
     setPending(true)
     try {
-      const user = await verifyOtp({ challengeId, code: code.trim() })
+      const user = await verifyOtp({ challengeId, code: nextCode })
       navigate(roleHome(user.role), { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Verification failed')
+      setCode('')
     } finally {
       setPending(false)
+      submittingRef.current = false
     }
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    await submitCode(code)
   }
 
   async function onResend() {
@@ -59,6 +70,7 @@ function Form() {
     try {
       const next = await resendOtp(challengeId)
       setInfo(next.message)
+      setCode('')
       navigate('.', {
         replace: true,
         state: {
@@ -94,7 +106,7 @@ function Form() {
           </Link>
         </Alert>
       ) : (
-        <form className="mt-8 space-y-4" onSubmit={(e) => void onSubmit(e)}>
+        <form className="mt-8 space-y-5" onSubmit={(e) => void onSubmit(e)}>
           {error ? (
             <Alert variant="danger" title="Failed">
               {error}
@@ -105,16 +117,12 @@ function Form() {
               {info}
             </Alert>
           ) : null}
-          <Input
-            label="4-digit code"
-            name="code"
-            inputMode="numeric"
-            maxLength={4}
+          <OtpInput
             value={code}
-            onChange={(e) =>
-              setCode(e.target.value.replace(/\D/g, '').slice(0, 4))
-            }
-            required
+            onChange={setCode}
+            onComplete={(value) => void submitCode(value)}
+            disabled={pending}
+            helperText="Paste or type the code from your email."
           />
           <Button
             type="submit"
@@ -122,7 +130,7 @@ function Form() {
             disabled={!canSubmit}
             className="w-full"
           >
-            Verify
+            {pending ? 'Verifying…' : 'Verify'}
           </Button>
           <button
             type="button"
