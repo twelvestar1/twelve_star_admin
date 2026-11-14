@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Map design tokens into Tailwind utilities (bg-paper, text-ink, font-display, …) */
+@theme inline {
+  --color-ink: var(--ss-ink);
+  --color-ink-muted: var(--ss-ink-muted);
+  --color-ink-subtle: var(--ss-ink-subtle);
+  --color-paper: var(--ss-paper);
+  --color-surface: var(--ss-surface);
+  --color-line: var(--ss-line);
+  --color-brand: var(--ss-brand);
+  --color-accent: var(--ss-accent);
+  --color-accent-hover: var(--ss-accent-hover);
+  --color-accent-subtle: var(--ss-accent-subtle);
+  --color-teal: var(--ss-teal);
+  --color-teal-subtle: var(--ss-teal-subtle);
+  --color-info: var(--ss-info);
+  --color-info-subtle: var(--ss-info-subtle);
+  --color-success: var(--ss-success);
+  --color-success-subtle: var(--ss-success-subtle);
+  --color-warning: var(--ss-warning);
+  --color-warning-subtle: var(--ss-warning-subtle);
+  --color-danger: var(--ss-danger);
+  --color-danger-subtle: var(--ss-danger-subtle);
+  --color-rating: var(--ss-rating);
+
+  --font-display: var(--ss-font-display);
+  --font-sans: var(--ss-font-sans);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply m-0 min-h-dvh bg-paper font-sans text-base text-ink antialiased;
+  }
+
+  #root {
+    @apply min-h-dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ss-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer utilities {
+  @keyframes fadeRise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes heroFade {
+    from {
+      opacity: 0;
+      transform: scale(1.03);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes drawerIn {
+    from {
+      opacity: 0.6;
+      transform: translateX(1rem);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-\[fadeRise_400ms_ease-out\],
+    .animate-\[fadeRise_450ms_ease-out\],
+    .animate-\[fadeRise_500ms_ease-out\],
+    .animate-\[fadeRise_550ms_ease-out\],
+    .animate-\[fadeRise_600ms_ease-out\],
+    .animate-\[heroFade_700ms_ease-out\],
+    .animate-\[heroFade_800ms_ease-out\],
+    .animate-\[drawerIn_200ms_ease-out\] {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+  }
+}

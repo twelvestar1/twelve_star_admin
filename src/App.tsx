@@ -1,0 +1,55 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { RequireStaff } from './lib/auth'
+import { AdminCareerPage } from './pages/admin/AdminCareerPage'
+import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
+import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
+import { AdminUsersPage } from './pages/admin/AdminUsersPage'
+import { LoginPage } from './pages/auth/LoginPage'
+import { VerifyOtpPage } from './pages/auth/VerifyOtpPage'
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/verify-otp" element={<VerifyOtpPage />} />
+        <Route
+          path="/users"
+          element={
+            <RequireStaff>
+              <AdminUsersPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/companies"
+          element={
+            <RequireStaff>
+              <AdminCompaniesPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/survey"
+          element={
+            <RequireStaff>
+              <AdminSurveyPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/career"
+          element={
+            <RequireStaff>
+              <AdminCareerPage />
+            </RequireStaff>
+          }
+        />
+        <Route path="/" element={<Navigate to="/users" replace />} />
+        <Route path="*" element={<Navigate to="/users" replace />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+export default App

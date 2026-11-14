@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useState } from 'react'
+import { AppShell } from '../../components/layout/AppShell'
+import { Button } from '../../components/ui/Button'
+import { Chip } from '../../components/ui/Chip'
+import { Input } from '../../components/ui/Input'
+import { PageHeader } from '../../components/ui/PageHeader'
+import { ApiError, api } from '../../lib/api'
+
+type CareerRow = {
+  userId: string
+  username: string
+  email: string
+  displayName: string
+  publicSlug: string
+  isPublic: boolean
+  publicParentApproved: boolean
+  publicSuspended: boolean
+  headline: string | null
+  userStatus: string
+}
+
+export function AdminCareerPage() {
+  const [q, setQ] = useState('')
+  const [profiles, setProfiles] = useState<CareerRow[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<{ profiles: CareerRow[] }>(
+        `/admin/career${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
+      )
+      setProfiles(data.profiles)
+      setError(null)
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not load career profiles.',
+      )
+    }
+  }, [q])
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void load(), 200)
+    return () => window.clearTimeout(t)
+  }, [load])
+
+  async function suspend(userId: string, suspend: boolean) {
+    const reason = window.prompt(
+      suspend
+        ? 'Reason for suspending this public career profile?'
+        : 'Reason for restoring this public career profile?',
+    )
+    if (!reason?.trim()) return
+    setBusyId(userId)
+    try {
+      await api(`/admin/career/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          publicSuspended: suspend,
+          reason: reason.trim(),
+        }),
+      })
+      await load()
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Could not update profile.',
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function removePublic(userId: string) {
+    const reason = window.prompt(
+      'Reason for removing this profile from the public career page?',
+    )
+    if (!reason?.trim()) return
+    setBusyId(userId)
+    try {
+      await api(`/admin/career/${userId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isPublic: false,
+          publicSuspended: true,
+          reason: reason.trim(),
+        }),
+      })
+      await load()
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Could not remove profile.',
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <AppShell>
+      <PageHeader
+        title="Career profiles"
+        description="Suspend or remove public career-page entries. Actions are audit-logged."
+      />
+
+      <div className="mt-6 max-w-md">
+        <Input
+          label="Search"
+          name="q"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Username, name, or slug"
+        />
+      </div>
+
+      {error ? (
+        <p className="mt-4 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
+        <table className="min-w-full text-left text-sm">
+          <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            <tr>
+              <th className="px-4 py-3">Student</th>
+              <th className="px-4 py-3">Slug</th>
+              <th className="px-4 py-3">Visibility</th>
+              <th className="px-4 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {profiles.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={4}
+                  className="px-4 py-8 text-center text-ink-muted"
+                >
+                  No student profiles match.
+                </td>
+              </tr>
+            ) : (
+              profiles.map((p) => (
+                <tr key={p.userId} className="border-b border-line last:border-0">
+                  <td className="px-4 py-3">
+                    <p className="font-medium text-ink">{p.displayName}</p>
+                    <p className="text-ink-muted">
+                      @{p.username} · {p.email}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3 text-ink-muted">/{p.publicSlug}</td>
+                  <td className="px-4 py-3">
+                    <Chip
+                      tone={
+                        p.publicSuspended
+                          ? 'danger'
+                          : p.isPublic
+                            ? 'success'
+                            : 'neutral'
+                      }
+                    >
+                      {p.publicSuspended
+                        ? 'Suspended'
+                        : p.isPublic
+                          ? p.publicParentApproved
+                            ? 'Public opt-in'
+                            : 'Awaiting parent'
+                          : 'Private'}
+                    </Chip>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-2">
+                      {p.publicSuspended ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          disabled={busyId === p.userId}
+                          onClick={() => void suspend(p.userId, false)}
+                        >
+                          Restore
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          disabled={busyId === p.userId}
+                          onClick={() => void suspend(p.userId, true)}
+                        >
+                          Suspend
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="danger"
+                        className="!min-h-9 !px-3 !text-sm"
+                        disabled={busyId === p.userId}
+                        onClick={() => void removePublic(p.userId)}
+                      >
+                        Remove public
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </AppShell>
+  )
+}

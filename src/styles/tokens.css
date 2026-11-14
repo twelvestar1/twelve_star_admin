@@ -1,0 +1,58 @@
+/**
+ * 7 STAR design tokens — source: tools/DESIGN_GUIDE.md §§4–5
+ * Interim palette borrowed from exploratory prototype (purple).
+ * Do not hard-code hex in components; use Tailwind theme utilities.
+ */
+:root {
+  /* Colour — exploratory prototype interim */
+  --ss-ink: #21143a;
+  --ss-ink-muted: #57496d;
+  --ss-ink-subtle: #6d617c;
+  --ss-paper: #faf8ff;
+  --ss-surface: #ffffff;
+  --ss-line: #e0d5ed;
+  --ss-brand: #6226b0;
+  --ss-accent: #6226b0;
+  --ss-accent-hover: #4f1c8c;
+  --ss-accent-subtle: #eee4ff;
+  --ss-teal: #1f7a6c;
+  --ss-teal-subtle: #e6f4f1;
+  --ss-info: #1b6ca8;
+  --ss-info-subtle: #e8f3fb;
+  --ss-success: #1f7a4d;
+  --ss-success-subtle: #e7f6ee;
+  --ss-warning: #9a6700;
+  --ss-warning-subtle: #fff6e0;
+  --ss-danger: #b42318;
+  --ss-danger-subtle: #feecec;
+  --ss-rating: #6226b0;
+
+  /* Typography — Space Grotesk / DM Sans (aligned with seven_star.htm energy) */
+  --ss-font-display: 'Space Grotesk', system-ui, sans-serif;
+  --ss-font-sans: 'DM Sans', system-ui, sans-serif;
+
+  /* Aliases matching DESIGN_GUIDE token names */
+  --color-ink: var(--ss-ink);
+  --color-ink-muted: var(--ss-ink-muted);
+  --color-ink-subtle: var(--ss-ink-subtle);
+  --color-paper: var(--ss-paper);
+  --color-surface: var(--ss-surface);
+  --color-line: var(--ss-line);
+  --color-brand: var(--ss-brand);
+  --color-accent: var(--ss-accent);
+  --color-accent-hover: var(--ss-accent-hover);
+  --color-accent-subtle: var(--ss-accent-subtle);
+  --color-teal: var(--ss-teal);
+  --color-teal-subtle: var(--ss-teal-subtle);
+  --color-info: var(--ss-info);
+  --color-info-subtle: var(--ss-info-subtle);
+  --color-success: var(--ss-success);
+  --color-success-subtle: var(--ss-success-subtle);
+  --color-warning: var(--ss-warning);
+  --color-warning-subtle: var(--ss-warning-subtle);
+  --color-danger: var(--ss-danger);
+  --color-danger-subtle: var(--ss-danger-subtle);
+  --color-rating: var(--ss-rating);
+  --font-display: var(--ss-font-display);
+  --font-sans: var(--ss-font-sans);
+}
