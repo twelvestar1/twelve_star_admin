@@ -10,6 +10,7 @@ import {
   SignOutIcon,
   SquaresFourIcon,
   StudentIcon,
+  UserCircleIcon,
 } from '@phosphor-icons/react'
 import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
@@ -69,6 +70,12 @@ const NAV: NavItem[] = [
     to: '/staff',
     label: 'Staff & privileges',
     icon: ShieldCheckIcon,
+    section: 'system',
+  },
+  {
+    to: '/profile',
+    label: 'My profile',
+    icon: UserCircleIcon,
     section: 'system',
   },
 ]

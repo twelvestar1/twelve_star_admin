@@ -176,6 +176,13 @@ export function AdminCompaniesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="tertiary"
+                        className="!min-h-9 !px-3 !text-sm"
+                        to={`/companies/${c.user_id}`}
+                      >
+                        View
+                      </Button>
                       {c.verification_status === 'pending' && canVerify ? (
                         <>
                           <Button

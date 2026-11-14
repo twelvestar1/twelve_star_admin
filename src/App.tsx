@@ -7,6 +7,8 @@ import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
 import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
 import { AdminStaffPage } from './pages/admin/AdminStaffPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
+import { AdminUserDetailPage } from './pages/admin/AdminUserDetailPage'
+import { AdminProfilePage } from './pages/admin/AdminProfilePage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { VerifyOtpPage } from './pages/auth/VerifyOtpPage'
 
@@ -33,10 +35,34 @@ function App() {
           }
         />
         <Route
+          path="/users/:id"
+          element={
+            <RequireStaff>
+              <AdminUserDetailPage />
+            </RequireStaff>
+          }
+        />
+        <Route
           path="/companies"
           element={
             <RequireStaff>
               <AdminCompaniesPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/companies/:id"
+          element={
+            <RequireStaff>
+              <AdminUserDetailPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <RequireStaff>
+              <AdminProfilePage />
             </RequireStaff>
           }
         />

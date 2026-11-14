@@ -184,31 +184,36 @@ export function AdminUsersPage() {
                     </Chip>
                   </td>
                   <td className="px-4 py-3">
-                    {u.role === 'admin' || u.role === 'moderator' ? (
-                      <span className="text-xs text-ink-muted">Staff</span>
-                    ) : !canSuspend ? (
-                      <span className="text-xs text-ink-muted">No access</span>
-                    ) : u.status === 'active' ? (
+                    <div className="flex flex-wrap gap-2">
                       <Button
-                        type="button"
-                        variant="secondary"
+                        variant="tertiary"
                         className="!min-h-9 !px-3 !text-sm"
-                        disabled={busyId === u.id}
-                        onClick={() => setStatus(u, 'suspended')}
+                        to={`/users/${u.id}`}
                       >
-                        Suspend
+                        View
                       </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="!min-h-9 !px-3 !text-sm"
-                        disabled={busyId === u.id}
-                        onClick={() => setStatus(u, 'active')}
-                      >
-                        Reactivate
-                      </Button>
-                    )}
+                      {u.role === 'admin' || u.role === 'moderator' ? null : !canSuspend ? null : u.status === 'active' ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          disabled={busyId === u.id}
+                          onClick={() => setStatus(u, 'suspended')}
+                        >
+                          Suspend
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm"
+                          disabled={busyId === u.id}
+                          onClick={() => setStatus(u, 'active')}
+                        >
+                          Reactivate
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))

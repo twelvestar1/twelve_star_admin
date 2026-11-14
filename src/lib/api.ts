@@ -88,3 +88,41 @@ export async function api<T>(
 
   return data as T
 }
+
+export async function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  options: Omit<RequestInit, 'body'> = {},
+): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    method: options.method ?? 'POST',
+    credentials: 'include',
+    body: formData,
+  })
+
+  const text = await res.text()
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown
+    } catch {
+      if (!res.ok) {
+        throw new ApiError(res.status, text || res.statusText)
+      }
+    }
+  }
+
+  if (!res.ok) {
+    const body = data as ApiErrorBody | null
+    throw new ApiError(
+      res.status,
+      body?.error?.message ?? res.statusText,
+      body?.error?.code,
+      body?.error?.requestId,
+      body?.error?.fields,
+    )
+  }
+
+  return data as T
+}
