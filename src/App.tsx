@@ -4,6 +4,7 @@ import { AdminCareerPage } from './pages/admin/AdminCareerPage'
 import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
 import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
 import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
+import { AdminStaffPage } from './pages/admin/AdminStaffPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { VerifyOtpPage } from './pages/auth/VerifyOtpPage'
@@ -51,6 +52,14 @@ function App() {
           element={
             <RequireStaff>
               <AdminResourcesPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/staff"
+          element={
+            <RequireStaff>
+              <AdminStaffPage />
             </RequireStaff>
           }
         />

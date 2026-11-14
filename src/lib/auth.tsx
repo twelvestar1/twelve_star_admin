@@ -11,6 +11,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { LoadingBlock } from '../components/ui/Spinner'
 import { APP_CONFIG } from '../config/app'
 import { ApiError, api } from './api'
+import { hasPermission } from './permissions'
 import { isStaffRole, roleHome, type UserRole } from './roles'
 
 export type AuthUser = {
@@ -21,6 +22,7 @@ export type AuthUser = {
   status?: string
   isEmailVerified?: boolean
   isTwoFaEnabled?: boolean
+  permissions?: string[]
 }
 
 export type OtpChallenge = {
@@ -35,6 +37,7 @@ type LoginResult = AuthUser | OtpChallenge
 type AuthContextValue = {
   user: AuthUser | null
   loading: boolean
+  can: (permission: string | string[]) => boolean
   login: (body: {
     usernameOrEmail: string
     password: string
@@ -149,9 +152,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const can = useCallback(
+    (permission: string | string[]) =>
+      hasPermission(user?.permissions, user?.role, permission),
+    [user],
+  )
+
   const value = useMemo(
-    () => ({ user, loading, login, verifyOtp, resendOtp, logout }),
-    [user, loading, login, verifyOtp, resendOtp, logout],
+    () => ({ user, loading, can, login, verifyOtp, resendOtp, logout }),
+    [user, loading, can, login, verifyOtp, resendOtp, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

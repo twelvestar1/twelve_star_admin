@@ -1,29 +1,102 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
+import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
+import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
-import { DUMMY_ADMIN_USERS } from '../../data/dummy'
-import { USE_DUMMY_DATA } from '../../lib/config'
-import { roleLabel } from '../../lib/roles'
+import { useAuth } from '../../lib/auth'
+import { ApiError, api } from '../../lib/api'
+import { roleLabel, type UserRole } from '../../lib/roles'
+
+type AdminUser = {
+  id: string
+  username: string
+  email: string | null
+  role: UserRole
+  status: 'active' | 'suspended' | string
+  email_verified_at: string | null
+  created_at: string
+  emailRedacted?: boolean
+}
 
 export function AdminUsersPage() {
-  const users = USE_DUMMY_DATA ? DUMMY_ADMIN_USERS : []
+  const { can } = useAuth()
+  const [users, setUsers] = useState<AdminUser[]>([])
   const [q, setQ] = useState('')
   const [role, setRole] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const { ask, dialog: confirmDialog } = useConfirmDialog()
+  const canSuspend = can([
+    'users.suspend',
+    'students.suspend',
+    'parents.suspend',
+    'companies.suspend',
+  ])
 
-  const filtered = useMemo(() => {
-    return users.filter((u) => {
-      const query = q.trim().toLowerCase()
-      const matchesQ =
-        !query ||
-        u.username.toLowerCase().includes(query) ||
-        u.email.toLowerCase().includes(query)
-      const matchesRole = !role || u.role === role
-      return matchesQ && matchesRole
+  const load = useCallback(async () => {
+    try {
+      const params = new URLSearchParams()
+      if (q.trim()) params.set('q', q.trim())
+      if (role) params.set('role', role)
+      const qs = params.toString()
+      const data = await api<{ users: AdminUser[] }>(
+        `/admin/users${qs ? `?${qs}` : ''}`,
+      )
+      setUsers(data.users)
+      setError(null)
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Could not load users.',
+      )
+    }
+  }, [q, role])
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void load(), 200)
+    return () => window.clearTimeout(t)
+  }, [load])
+
+  function setStatus(user: AdminUser, status: 'active' | 'suspended') {
+    ask({
+      title:
+        status === 'suspended'
+          ? `Suspend @${user.username}?`
+          : `Reactivate @${user.username}?`,
+      description:
+        status === 'suspended'
+          ? 'They will be signed out and blocked from logging in until reactivated.'
+          : 'They will be able to sign in again.',
+      confirmLabel: status === 'suspended' ? 'Suspend' : 'Reactivate',
+      tone: status === 'suspended' ? 'danger' : 'primary',
+      onConfirm: async () => {
+        const reason = window.prompt(
+          status === 'suspended'
+            ? 'Reason for suspending this user? (optional)'
+            : 'Reason for reactivating this user? (optional)',
+        )
+        setBusyId(user.id)
+        try {
+          await api(`/admin/users/${user.id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              status,
+              reason: reason?.trim() || undefined,
+            }),
+          })
+          await load()
+        } catch (err) {
+          setError(
+            err instanceof ApiError ? err.message : 'Could not update user.',
+          )
+        } finally {
+          setBusyId(null)
+        }
+      },
     })
-  }, [users, q, role])
+  }
 
   return (
     <AppShell>
@@ -31,6 +104,12 @@ export function AdminUsersPage() {
         title="Users"
         description="Dense, scannable list — search and filter without hunting."
       />
+
+      {error ? (
+        <p className="mt-4 text-sm text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <Input
@@ -51,6 +130,7 @@ export function AdminUsersPage() {
             { value: 'parent', label: 'Parent' },
             { value: 'company', label: 'Company' },
             { value: 'admin', label: 'Admin' },
+            { value: 'moderator', label: 'Moderator' },
           ]}
         />
       </div>
@@ -63,24 +143,70 @@ export function AdminUsersPage() {
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((u) => (
-              <tr key={u.id} className="border-b border-line last:border-0">
-                <td className="px-4 py-3 font-medium text-ink">{u.username}</td>
-                <td className="px-4 py-3 text-ink-muted">{u.email}</td>
-                <td className="px-4 py-3 text-ink-muted">{roleLabel(u.role)}</td>
-                <td className="px-4 py-3">
-                  <Chip tone={u.status === 'active' ? 'success' : 'danger'}>
-                    {u.status === 'active' ? 'Active' : 'Suspended'}
-                  </Chip>
+            {users.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-4 py-8 text-center text-ink-muted"
+                >
+                  No users match this filter.
                 </td>
               </tr>
-            ))}
+            ) : (
+              users.map((u) => (
+                <tr key={u.id} className="border-b border-line last:border-0">
+                  <td className="px-4 py-3 font-medium text-ink">
+                    {u.username}
+                  </td>
+                  <td className="px-4 py-3 text-ink-muted">
+                    {u.emailRedacted || !u.email ? '—' : u.email}
+                  </td>
+                  <td className="px-4 py-3 text-ink-muted">
+                    {roleLabel(u.role)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Chip tone={u.status === 'active' ? 'success' : 'danger'}>
+                      {u.status === 'active' ? 'Active' : 'Suspended'}
+                    </Chip>
+                  </td>
+                  <td className="px-4 py-3">
+                    {u.role === 'admin' || u.role === 'moderator' ? (
+                      <span className="text-xs text-ink-muted">Staff</span>
+                    ) : !canSuspend ? (
+                      <span className="text-xs text-ink-muted">No access</span>
+                    ) : u.status === 'active' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="!min-h-9 !px-3 !text-sm"
+                        disabled={busyId === u.id}
+                        onClick={() => setStatus(u, 'suspended')}
+                      >
+                        Suspend
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="!min-h-9 !px-3 !text-sm"
+                        disabled={busyId === u.id}
+                        onClick={() => setStatus(u, 'active')}
+                      >
+                        Reactivate
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
+      {confirmDialog}
     </AppShell>
   )
 }

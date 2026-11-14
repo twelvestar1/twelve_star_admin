@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
+import { NAV_PERMISSIONS } from '../../lib/permissions'
 import { roleLabel } from '../../lib/roles'
 import { Button } from '../ui/Button'
 import { useConfirmDialog } from '../ui/ConfirmDialog'
@@ -13,14 +14,20 @@ const NAV = [
   { to: '/survey', label: 'Survey' },
   { to: '/career', label: 'Career' },
   { to: '/resources', label: 'Resources' },
+  { to: '/staff', label: 'Staff' },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, logout } = useAuth()
+  const { user, logout, can } = useAuth()
   const navigate = useNavigate()
   const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   if (!user) return <>{children}</>
+
+  const nav = NAV.filter((item) => {
+    const needed = NAV_PERMISSIONS[item.to]
+    return !needed || can(needed)
+  })
 
   function requestLogout() {
     ask({
@@ -53,7 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </p>
           </div>
           <nav aria-label="Admin" className="ml-auto hidden items-center gap-1 md:flex">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -83,7 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           aria-label="Admin mobile"
           className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden"
         >
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

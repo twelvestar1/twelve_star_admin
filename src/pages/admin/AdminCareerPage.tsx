@@ -5,12 +5,13 @@ import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 
 type CareerRow = {
   userId: string
   username: string
-  email: string
+  email: string | null
   displayName: string
   publicSlug: string
   isPublic: boolean
@@ -18,14 +19,18 @@ type CareerRow = {
   publicSuspended: boolean
   headline: string | null
   userStatus: string
+  emailRedacted?: boolean
 }
 
 export function AdminCareerPage() {
+  const { can } = useAuth()
   const [q, setQ] = useState('')
   const [profiles, setProfiles] = useState<CareerRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
+  const canSuspendCareer = can('career.suspend')
+  const canUnpublish = can('career.unpublish')
 
   const load = useCallback(async () => {
     try {
@@ -173,7 +178,8 @@ export function AdminCareerPage() {
                   <td className="px-4 py-3">
                     <p className="font-medium text-ink">{p.displayName}</p>
                     <p className="text-ink-muted">
-                      @{p.username} · {p.email}
+                      @{p.username}
+                      {p.email ? ` · ${p.email}` : ''}
                     </p>
                   </td>
                   <td className="px-4 py-3 text-ink-muted">/{p.publicSlug}</td>
@@ -198,36 +204,43 @@ export function AdminCareerPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-2">
-                      {p.publicSuspended ? (
+                      {canSuspendCareer ? (
+                        p.publicSuspended ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="!min-h-9 !px-3 !text-sm"
+                            disabled={busyId === p.userId}
+                            onClick={() => suspend(p, false)}
+                          >
+                            Restore
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="!min-h-9 !px-3 !text-sm"
+                            disabled={busyId === p.userId}
+                            onClick={() => suspend(p, true)}
+                          >
+                            Suspend
+                          </Button>
+                        )
+                      ) : null}
+                      {canUnpublish ? (
                         <Button
                           type="button"
-                          variant="secondary"
+                          variant="danger"
                           className="!min-h-9 !px-3 !text-sm"
                           disabled={busyId === p.userId}
-                          onClick={() => suspend(p, false)}
+                          onClick={() => removePublic(p)}
                         >
-                          Restore
+                          Remove public
                         </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          disabled={busyId === p.userId}
-                          onClick={() => suspend(p, true)}
-                        >
-                          Suspend
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="danger"
-                        className="!min-h-9 !px-3 !text-sm"
-                        disabled={busyId === p.userId}
-                        onClick={() => removePublic(p)}
-                      >
-                        Remove public
-                      </Button>
+                      ) : null}
+                      {!canSuspendCareer && !canUnpublish ? (
+                        <span className="text-xs text-ink-muted">View only</span>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
