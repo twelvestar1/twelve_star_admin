@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 
 type ResourceRow = {
@@ -65,9 +66,16 @@ export function AdminResourcesPage() {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
+          toast.success({
+            title: next ? 'Resource published' : 'Resource unpublished',
+            message: row.title,
+          })
           await load()
         } catch (err) {
-          setError(err instanceof ApiError ? err.message : 'Update failed')
+          const message =
+            err instanceof ApiError ? err.message : 'Update failed'
+          setError(message)
+          toast.error(message)
         }
       },
     })
@@ -88,9 +96,16 @@ export function AdminResourcesPage() {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
+          toast.success({
+            title: next ? 'Mentor published' : 'Mentor unpublished',
+            message: row.name,
+          })
           await load()
         } catch (err) {
-          setError(err instanceof ApiError ? err.message : 'Update failed')
+          const message =
+            err instanceof ApiError ? err.message : 'Update failed'
+          setError(message)
+          toast.error(message)
         }
       },
     })

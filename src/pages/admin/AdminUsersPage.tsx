@@ -6,6 +6,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import { roleLabel, type UserRole } from '../../lib/roles'
@@ -71,26 +72,35 @@ export function AdminUsersPage() {
           : 'They will be able to sign in again.',
       confirmLabel: status === 'suspended' ? 'Suspend' : 'Reactivate',
       tone: status === 'suspended' ? 'danger' : 'primary',
-      onConfirm: async () => {
-        const reason = window.prompt(
+      reason: {
+        label: 'Reason',
+        placeholder:
           status === 'suspended'
-            ? 'Reason for suspending this user? (optional)'
-            : 'Reason for reactivating this user? (optional)',
-        )
+            ? 'Why is this account being suspended?'
+            : 'Why is this account being reactivated?',
+        helperText: 'Stored in the audit log for other staff.',
+        required: status === 'suspended',
+      },
+      onConfirm: async (reason) => {
         setBusyId(user.id)
         try {
           await api(`/admin/users/${user.id}/status`, {
             method: 'PATCH',
             body: JSON.stringify({
               status,
-              reason: reason?.trim() || undefined,
+              reason: reason || undefined,
             }),
+          })
+          toast.success({
+            title: status === 'suspended' ? 'User suspended' : 'User reactivated',
+            message: `@${user.username} is now ${status}.`,
           })
           await load()
         } catch (err) {
-          setError(
-            err instanceof ApiError ? err.message : 'Could not update user.',
-          )
+          const message =
+            err instanceof ApiError ? err.message : 'Could not update user.'
+          setError(message)
+          toast.error(message)
         } finally {
           setBusyId(null)
         }

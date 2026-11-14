@@ -5,6 +5,7 @@ import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 
@@ -63,29 +64,36 @@ export function AdminCareerPage() {
         : 'Their public career page can become visible again if still opted in.',
       confirmLabel: nextSuspend ? 'Suspend' : 'Restore',
       tone: nextSuspend ? 'danger' : 'primary',
-      onConfirm: async () => {
-        const reason = window.prompt(
-          nextSuspend
-            ? 'Reason for suspending this public career profile?'
-            : 'Reason for restoring this public career profile?',
-        )
-        if (!reason?.trim()) return
+      reason: {
+        label: 'Reason',
+        placeholder: nextSuspend
+          ? 'Why is this public profile being suspended?'
+          : 'Why is this public profile being restored?',
+        helperText: 'Required for the audit log.',
+        required: true,
+      },
+      onConfirm: async (reason) => {
         setBusyId(row.userId)
         try {
           await api(`/admin/career/${row.userId}`, {
             method: 'PATCH',
             body: JSON.stringify({
               publicSuspended: nextSuspend,
-              reason: reason.trim(),
+              reason: reason!,
             }),
+          })
+          toast.success({
+            title: nextSuspend ? 'Profile suspended' : 'Profile restored',
+            message: `${row.displayName}’s public career visibility was updated.`,
           })
           await load()
         } catch (err) {
-          setError(
+          const message =
             err instanceof ApiError
               ? err.message
-              : 'Could not update profile.',
-          )
+              : 'Could not update profile.'
+          setError(message)
+          toast.error(message)
         } finally {
           setBusyId(null)
         }
@@ -97,14 +105,16 @@ export function AdminCareerPage() {
     ask({
       title: `Remove ${row.displayName} from public?`,
       description:
-        'This turns off public visibility and suspends the profile. An audit reason is required next.',
+        'This turns off public visibility and suspends the profile.',
       confirmLabel: 'Remove public',
       tone: 'danger',
-      onConfirm: async () => {
-        const reason = window.prompt(
-          'Reason for removing this profile from the public career page?',
-        )
-        if (!reason?.trim()) return
+      reason: {
+        label: 'Reason',
+        placeholder: 'Why is this profile being removed from public view?',
+        helperText: 'Required for the audit log.',
+        required: true,
+      },
+      onConfirm: async (reason) => {
         setBusyId(row.userId)
         try {
           await api(`/admin/career/${row.userId}`, {
@@ -112,16 +122,21 @@ export function AdminCareerPage() {
             body: JSON.stringify({
               isPublic: false,
               publicSuspended: true,
-              reason: reason.trim(),
+              reason: reason!,
             }),
+          })
+          toast.success({
+            title: 'Removed from public',
+            message: `${row.displayName}’s career page is no longer public.`,
           })
           await load()
         } catch (err) {
-          setError(
+          const message =
             err instanceof ApiError
               ? err.message
-              : 'Could not remove profile.',
-          )
+              : 'Could not remove profile.'
+          setError(message)
+          toast.error(message)
         } finally {
           setBusyId(null)
         }

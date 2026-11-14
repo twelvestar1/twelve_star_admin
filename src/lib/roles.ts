@@ -9,7 +9,7 @@ export function roleHome(role: UserRole): string {
   switch (role) {
     case 'admin':
     case 'moderator':
-      return '/users'
+      return '/'
     default:
       return '/login'
   }

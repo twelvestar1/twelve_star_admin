@@ -12,6 +12,7 @@ export function hasPermission(
 }
 
 export const NAV_PERMISSIONS: Record<string, string[]> = {
+  '/': [], // overview visible to any staff
   '/users': ['users.list', 'students.list', 'parents.list', 'companies.list'],
   '/companies': ['companies.list'],
   '/survey': ['survey.manage'],

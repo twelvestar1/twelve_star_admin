@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { RequireStaff } from './lib/auth'
 import { AdminCareerPage } from './pages/admin/AdminCareerPage'
 import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
+import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
 import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
 import { AdminSurveyPage } from './pages/admin/AdminSurveyPage'
 import { AdminStaffPage } from './pages/admin/AdminStaffPage'
@@ -15,6 +16,14 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/verify-otp" element={<VerifyOtpPage />} />
+        <Route
+          path="/"
+          element={
+            <RequireStaff>
+              <AdminOverviewPage />
+            </RequireStaff>
+          }
+        />
         <Route
           path="/users"
           element={
@@ -63,8 +72,7 @@ function App() {
             </RequireStaff>
           }
         />
-        <Route path="/" element={<Navigate to="/users" replace />} />
-        <Route path="*" element={<Navigate to="/users" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )

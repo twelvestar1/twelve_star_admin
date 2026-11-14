@@ -7,6 +7,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import { roleLabel } from '../../lib/roles'
@@ -108,12 +109,25 @@ export function AdminStaffPage() {
       description: `They will have ${draftGrants.length} privilege${draftGrants.length === 1 ? '' : 's'}.`,
       confirmLabel: 'Save privileges',
       onConfirm: async () => {
-        await api(`/admin/staff/${selected.id}/permissions`, {
-          method: 'PUT',
-          body: JSON.stringify({ permissions: draftGrants }),
-        })
-        setFlash('Privileges updated.')
-        await load()
+        try {
+          await api(`/admin/staff/${selected.id}/permissions`, {
+            method: 'PUT',
+            body: JSON.stringify({ permissions: draftGrants }),
+          })
+          setFlash('Privileges updated.')
+          toast.success({
+            title: 'Privileges saved',
+            message: `@${selected.username} now has ${draftGrants.length} privilege${draftGrants.length === 1 ? '' : 's'}.`,
+          })
+          await load()
+        } catch (err) {
+          const message =
+            err instanceof ApiError
+              ? err.message
+              : 'Could not update privileges.'
+          setError(message)
+          toast.error(message)
+        }
       },
     })
   }
@@ -154,14 +168,19 @@ export function AdminStaffPage() {
             }),
           })
           setFlash(`Staff account @${username} created.`)
+          toast.success({
+            title: 'Staff created',
+            message: `@${username} can sign in to the admin console.`,
+          })
           form.reset()
           await load()
         } catch (err) {
-          setError(
+          const message =
             err instanceof ApiError
               ? err.message
-              : 'Could not create staff account.',
-          )
+              : 'Could not create staff account.'
+          setError(message)
+          toast.error(message)
         } finally {
           setCreating(false)
         }

@@ -6,6 +6,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
+import { toast } from '../../components/ui/Toast'
 
 type VerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
 
@@ -66,7 +67,7 @@ export function AdminCompaniesPage() {
       title: `${label} ${company.company_name}?`,
       description:
         verificationStatus === 'approved'
-          ? 'They will be able to post projects once approved.'
+          ? 'They will be able to post projects once approved. Add an optional note for the audit log.'
           : verificationStatus === 'rejected'
             ? 'Their company registration will be marked rejected.'
             : verificationStatus === 'suspended'
@@ -77,26 +78,36 @@ export function AdminCompaniesPage() {
         verificationStatus === 'approved' || verificationStatus === 'pending'
           ? 'primary'
           : 'danger',
-      onConfirm: async () => {
-        const reason = window.prompt(
-          `Reason for marking ${company.company_name} as ${verificationStatus}? (optional)`,
-        )
+      reason: {
+        label: 'Reason',
+        placeholder: `Why are you marking this company as ${verificationStatus}?`,
+        helperText: 'Stored in the audit log for other staff.',
+        required:
+          verificationStatus === 'rejected' ||
+          verificationStatus === 'suspended',
+      },
+      onConfirm: async (reason) => {
         setBusyId(company.user_id)
         try {
           await api(`/admin/companies/${company.user_id}/verification`, {
             method: 'PATCH',
             body: JSON.stringify({
               verificationStatus,
-              reason: reason?.trim() || undefined,
+              reason: reason || undefined,
             }),
+          })
+          toast.success({
+            title: 'Company updated',
+            message: `${company.company_name} marked as ${verificationStatus}.`,
           })
           await load()
         } catch (err) {
-          setError(
+          const message =
             err instanceof ApiError
               ? err.message
-              : 'Could not update company.',
-          )
+              : 'Could not update company.'
+          setError(message)
+          toast.error(message)
         } finally {
           setBusyId(null)
         }
