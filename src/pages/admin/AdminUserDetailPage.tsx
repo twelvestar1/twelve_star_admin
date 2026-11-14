@@ -226,11 +226,19 @@ export function AdminUserDetailPage() {
           details: String(fd.get('details') ?? '').trim() || null,
         }
       }
-      await api(`/admin/users/${data.user.id}/profile`, {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      })
-      toast.success('Profile updated.')
+      const res = await api<{ ok: boolean; notifiedCount?: number }>(
+        `/admin/users/${data.user.id}/profile`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      )
+      const notified = res.notifiedCount ?? 0
+      toast.success(
+        notified > 0
+          ? `Profile updated. Notification sent to ${notified} recipient${notified === 1 ? '' : 's'}.`
+          : 'Profile updated.',
+      )
       setEditing(false)
       await load()
     } catch (err) {
