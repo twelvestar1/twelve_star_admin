@@ -10,6 +10,7 @@ import {
   GearSixIcon,
   GraduationCapIcon,
   ListChecksIcon,
+  ScrollIcon,
   SparkleIcon,
   ShieldCheckIcon,
   SignOutIcon,
@@ -99,6 +100,12 @@ const NAV: NavItem[] = [
     to: '/staff',
     label: 'Staff & privileges',
     icon: ShieldCheckIcon,
+    section: 'system',
+  },
+  {
+    to: '/audit',
+    label: 'Audit & reports',
+    icon: ScrollIcon,
     section: 'system',
   },
   {

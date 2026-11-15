@@ -14,6 +14,7 @@ import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminUserDetailPage } from './pages/admin/AdminUserDetailPage'
 import { AdminProfilePage } from './pages/admin/AdminProfilePage'
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage'
+import { AdminAuditPage } from './pages/admin/AdminAuditPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { VerifyOtpPage } from './pages/auth/VerifyOtpPage'
 
@@ -148,6 +149,14 @@ function App() {
           element={
             <RequireStaff>
               <AdminStaffPage />
+            </RequireStaff>
+          }
+        />
+        <Route
+          path="/audit"
+          element={
+            <RequireStaff>
+              <AdminAuditPage />
             </RequireStaff>
           }
         />
