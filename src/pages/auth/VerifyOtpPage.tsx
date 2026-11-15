@@ -1,18 +1,21 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { OtpInput } from '../../components/ui/OtpInput'
-import { APP_CONFIG } from '../../config/app'
 import { ApiError } from '../../lib/api'
 import { GuestOnly, useAuth } from '../../lib/auth'
 import { roleHome } from '../../lib/roles'
+import { StaffAuthLayout } from './StaffAuthLayout'
 
 type OtpState = {
   challengeId?: string
   emailHint?: string
   message?: string
 }
+
+const RESEND_COOLDOWN_SEC = 30
 
 export function VerifyOtpPage() {
   return (
@@ -32,12 +35,21 @@ function Form() {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(state.message ?? null)
   const [pending, setPending] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
   const submittingRef = useRef(false)
 
   const canSubmit = useMemo(
     () => challengeId.length > 0 && /^\d{4}$/.test(code),
     [challengeId, code],
   )
+
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const id = window.setInterval(() => {
+      setCooldown((c) => (c <= 1 ? 0 : c - 1))
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [cooldown])
 
   async function submitCode(nextCode: string) {
     if (!challengeId || !/^\d{4}$/.test(nextCode) || submittingRef.current) {
@@ -64,13 +76,14 @@ function Form() {
   }
 
   async function onResend() {
-    if (!challengeId) return
+    if (!challengeId || cooldown > 0 || pending) return
     setPending(true)
     setError(null)
     try {
       const next = await resendOtp(challengeId)
       setInfo(next.message)
       setCode('')
+      setCooldown(RESEND_COOLDOWN_SEC)
       navigate('.', {
         replace: true,
         state: {
@@ -87,28 +100,50 @@ function Form() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-10">
-      <img
-        src={APP_CONFIG.logoMark}
-        alt=""
-        className="h-12 w-12 rounded-xl object-cover"
-      />
-      <h1 className="mt-4 font-display text-3xl font-semibold text-ink">
-        Enter verification code
-      </h1>
-      <p className="mt-2 text-ink-muted">
-        Sent to {state.emailHint ?? 'your email'}.
-      </p>
+    <StaffAuthLayout
+      step="verify"
+      title="Check your email"
+      description={
+        challengeId ? (
+          <>
+            Enter the 4-digit code sent to{' '}
+            <span className="font-semibold text-ink">
+              {state.emailHint ?? 'your email'}
+            </span>
+            .
+          </>
+        ) : (
+          <>
+            This verification step needs a fresh sign-in. Start again from
+            login.
+          </>
+        )
+      }
+      footer={
+        <Link
+          to="/login"
+          className="inline-flex items-center gap-1.5 font-semibold text-ink-muted transition-colors hover:text-brand"
+        >
+          <ArrowLeftIcon size={16} weight="bold" aria-hidden="true" />
+          Back to sign-in
+        </Link>
+      }
+    >
       {!challengeId ? (
-        <Alert variant="warning" title="Challenge missing" className="mt-6">
+        <Alert variant="warning" title="Session expired">
           <Link to="/login" className="font-semibold text-brand hover:underline">
             Log in again
-          </Link>
+          </Link>{' '}
+          to receive a new code.
         </Alert>
       ) : (
-        <form className="mt-8 space-y-5" onSubmit={(e) => void onSubmit(e)}>
+        <form
+          className="space-y-5"
+          onSubmit={(e) => void onSubmit(e)}
+          aria-busy={pending}
+        >
           {error ? (
-            <Alert variant="danger" title="Failed">
+            <Alert variant="danger" title="Couldn’t verify">
               {error}
             </Alert>
           ) : null}
@@ -127,21 +162,21 @@ function Form() {
           <Button
             type="submit"
             loading={pending}
-            disabled={!canSubmit}
+            disabled={!canSubmit || pending}
             className="w-full"
           >
-            {pending ? 'Verifying…' : 'Verify'}
+            {pending ? 'Verifying…' : 'Enter console'}
           </Button>
           <button
             type="button"
-            className="w-full text-sm font-semibold text-brand hover:underline"
-            disabled={pending}
+            className="w-full text-sm font-semibold text-brand disabled:cursor-not-allowed disabled:opacity-50 hover:underline"
+            disabled={pending || cooldown > 0}
             onClick={() => void onResend()}
           >
-            Resend code
+            {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
           </button>
         </form>
       )}
-    </div>
+    </StaffAuthLayout>
   )
 }
