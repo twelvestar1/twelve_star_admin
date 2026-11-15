@@ -9,6 +9,7 @@ import {
   EnvelopeSimpleIcon,
   GearSixIcon,
   GraduationCapIcon,
+  ListIcon,
   ListChecksIcon,
   ScrollIcon,
   SparkleIcon,
@@ -17,12 +18,12 @@ import {
   SquaresFourIcon,
   StudentIcon,
   UserCircleIcon,
+  XIcon,
 } from '@phosphor-icons/react'
 import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
 import { NAV_PERMISSIONS } from '../../lib/permissions'
 import { roleLabel } from '../../lib/roles'
-import { Button } from '../ui/Button'
 import { useConfirmDialog } from '../ui/ConfirmDialog'
 import { cn } from '../../lib/cn'
 
@@ -291,15 +292,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
           <div className="flex h-14 items-center gap-3 px-4 sm:h-16 sm:px-6">
-            <Button
+            <button
               type="button"
-              variant="secondary"
-              className="!min-h-10 !px-3 md:hidden"
-              onClick={() => setMobileOpen(true)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-brand/25 bg-surface text-ink shadow-sm hover:bg-accent-subtle md:hidden"
+              aria-expanded={mobileOpen}
+              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              onClick={() => setMobileOpen((v) => !v)}
             >
-              Menu
-            </Button>
-            <div className="min-w-0 md:ml-0">
+              {mobileOpen ? (
+                <XIcon className="h-5 w-5" weight="bold" />
+              ) : (
+                <ListIcon className="h-5 w-5" weight="bold" />
+              )}
+            </button>
+            <div className="min-w-0 flex-1 md:ml-0">
               <p className="truncate text-sm font-semibold text-ink">
                 {APP_CONFIG.consoleName}
               </p>
@@ -307,7 +313,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Welcome back, {user.username}
               </p>
             </div>
-            <div className="relative ml-auto" ref={accountRef}>
+            <div className="relative ml-auto shrink-0" ref={accountRef}>
               <button
                 type="button"
                 className="inline-flex min-h-10 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-paper"
@@ -339,7 +345,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div
                   id={accountMenuId}
                   role="menu"
-                  className="absolute right-0 mt-2 w-52 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(33,20,58,0.12)]"
+                  className={cn(
+                    'z-50 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(33,20,58,0.12)]',
+                    'fixed inset-x-4 top-[3.75rem] w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-52',
+                  )}
                 >
                   <Link
                     role="menuitem"
