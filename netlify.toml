@@ -1,0 +1,5 @@
+# SPA fallback only (no API proxy — auth uses JWT Bearer tokens)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

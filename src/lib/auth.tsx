@@ -13,6 +13,7 @@ import { APP_CONFIG } from '../config/app'
 import { ApiError, api } from './api'
 import { hasPermission } from './permissions'
 import { isStaffRole, roleHome, type UserRole } from './roles'
+import { clearAuthTokens, getRefreshToken } from './sessionToken'
 
 export type AuthUser = {
   id: string
@@ -108,7 +109,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isOtpChallenge(result)) return result
       const nextUser = unwrapUser(result)
       if (!isStaffRole(nextUser.role)) {
-        await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
+        const refreshToken = getRefreshToken()
+        await api('/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
+        }).catch(() => undefined)
+        clearAuthTokens()
         throw new ApiError(
           403,
           `Staff accounts only. Use the main ${APP_CONFIG.name} app instead.`,
@@ -128,7 +134,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       const nextUser = unwrapUser(result)
       if (!isStaffRole(nextUser.role)) {
-        await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
+        const refreshToken = getRefreshToken()
+        await api('/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
+        }).catch(() => undefined)
+        clearAuthTokens()
         throw new ApiError(403, 'Staff accounts only.')
       }
       setUser(nextUser)
@@ -146,8 +157,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await api('/auth/logout', { method: 'POST' })
+      const refreshToken = getRefreshToken()
+      await api('/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken: refreshToken ?? undefined }),
+      })
     } finally {
+      clearAuthTokens()
       setUser(null)
     }
   }, [])
