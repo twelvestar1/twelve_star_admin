@@ -223,7 +223,7 @@ export function AdminStaffPage() {
           })
           toast.success({
             title: 'Staff created',
-            message: `@${username} can sign in to the admin console.`,
+            message: `@${username} was emailed an invite link to the admin login.`,
           })
           await load()
           closePanel()
