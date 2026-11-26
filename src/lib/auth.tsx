@@ -13,7 +13,11 @@ import { APP_CONFIG } from '../config/app'
 import { ApiError, api } from './api'
 import { hasPermission } from './permissions'
 import { isStaffRole, roleHome, type UserRole } from './roles'
-import { clearAuthTokens, getRefreshToken } from './sessionToken'
+import {
+  clearAuthTokens,
+  getRefreshToken,
+  hasStoredAuthTokens,
+} from './sessionToken'
 
 export type AuthUser = {
   id: string
@@ -76,6 +80,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
+    if (!hasStoredAuthTokens()) {
+      setUser(null)
+      return
+    }
     try {
       const me = await api<UserEnvelope>('/auth/me')
       const next = unwrapUser(me)
