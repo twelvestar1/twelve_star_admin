@@ -226,8 +226,12 @@ function PlanForm({
     setSaving(true)
     try {
       const payload = {
-        ...form,
+        code: form.code,
+        name: form.name,
+        audience: form.audience,
+        description: form.description,
         stripePriceId: form.stripePriceId || '',
+        active: form.active,
         features: featuresText
           .split('\n')
           .map((l) => l.trim())
@@ -285,56 +289,37 @@ function PlanForm({
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <SelectField
-          label="Audience"
-          value={form.audience}
-          onChange={(v) => set('audience', v as 'student' | 'company')}
-          options={[
-            { value: 'student', label: 'Student' },
-            { value: 'company', label: 'Company' },
-          ]}
-        />
-        <SelectField
-          label="Billing interval"
-          value={form.interval}
-          onChange={(v) => set('interval', v as 'month' | 'year' | 'one_time')}
-          options={[
-            { value: 'month', label: 'Monthly' },
-            { value: 'year', label: 'Yearly' },
-            { value: 'one_time', label: 'One-time' },
-          ]}
-        />
-        <SelectField
-          label="Currency"
-          value={form.currency}
-          onChange={(v) => set('currency', v)}
-          options={[
-            { value: 'GBP', label: 'GBP (£)' },
-            { value: 'USD', label: 'USD ($)' },
-            { value: 'EUR', label: 'EUR (€)' },
-          ]}
-        />
-      </div>
+      <SelectField
+        label="Audience"
+        value={form.audience}
+        onChange={(v) => set('audience', v as 'student' | 'company')}
+        options={[
+          { value: 'student', label: 'Student' },
+          { value: 'company', label: 'Company' },
+        ]}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          label="Price (pence/cents)"
-          name="priceAmount"
-          type="number"
-          value={String(form.priceAmount)}
-          onChange={(e) => set('priceAmount', Number(e.target.value))}
-          helperText="e.g. 499 = £4.99"
-        />
-        <Input
-          label="Stripe Price ID"
-          name="stripePriceId"
-          value={form.stripePriceId ?? ''}
-          onChange={(e) => set('stripePriceId', e.target.value)}
-          placeholder="price_..."
-          helperText="From your Stripe dashboard"
-        />
-      </div>
+      <Input
+        label="Stripe Price ID"
+        name="stripePriceId"
+        value={form.stripePriceId ?? ''}
+        onChange={(e) => set('stripePriceId', e.target.value)}
+        placeholder="price_..."
+        required
+        helperText="From your Stripe dashboard. Price, currency, and billing interval are synced automatically from Stripe."
+      />
+
+      {!isNew && form.priceAmount > 0 ? (
+        <div className="rounded-md border border-line bg-paper px-4 py-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            Synced from Stripe
+          </p>
+          <p className="mt-1 text-sm text-ink">
+            {formatPrice(form.priceAmount, form.currency)}{intervalLabel(form.interval)}
+            {' · '}{form.currency}
+          </p>
+        </div>
+      ) : null}
 
       <Textarea
         label="Description"
