@@ -19,12 +19,14 @@ export function PageHeader({
         className,
       )}
     >
-      <div>
-        <h1 className="font-display text-3xl font-semibold text-ink md:text-4xl">
+      <div className="min-w-0">
+        <h1 className="break-words font-display text-2xl font-semibold text-ink sm:text-3xl md:text-4xl">
           {title}
         </h1>
         {description ? (
-          <p className="mt-2 max-w-2xl text-base text-ink-muted">{description}</p>
+          <p className="mt-2 max-w-2xl text-sm text-ink-muted sm:text-base">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? (
