@@ -6,6 +6,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api, apiUpload } from '../../lib/api'
@@ -45,6 +46,7 @@ export function AdminSpotlightsPage() {
   const { ask, dialog } = useConfirmDialog()
   const [rows, setRows] = useState<Spotlight[]>([])
   const [loading, setLoading] = useState(true)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [uploading, setUploading] = useState(false)
@@ -71,6 +73,7 @@ export function AdminSpotlightsPage() {
   function startCreate() {
     setEditingId(null)
     setForm(emptyForm)
+    setDrawerOpen(true)
   }
 
   function startEdit(row: Spotlight) {
@@ -84,6 +87,13 @@ export function AdminSpotlightsPage() {
       sortOrder: row.sortOrder,
       audience: row.audience,
     })
+    setDrawerOpen(true)
+  }
+
+  function closeDrawer() {
+    setDrawerOpen(false)
+    setEditingId(null)
+    setForm(emptyForm)
   }
 
   async function onUpload(file: File | null) {
@@ -139,7 +149,7 @@ export function AdminSpotlightsPage() {
         })
         toast.success('Spotlight created.')
       }
-      startCreate()
+      closeDrawer()
       await load()
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Save failed.')
@@ -158,7 +168,7 @@ export function AdminSpotlightsPage() {
         try {
           await api(`/admin/spotlights/${row.id}`, { method: 'DELETE' })
           toast.success('Deleted.')
-          if (editingId === row.id) startCreate()
+          if (editingId === row.id) closeDrawer()
           await load()
         } catch (err) {
           toast.error(
@@ -176,170 +186,182 @@ export function AdminSpotlightsPage() {
         title="Spotlights"
         description="Promoted books, tips, and useful links on the student home feed."
         actions={
-          <Button type="button" variant="secondary" onClick={startCreate}>
+          <Button type="button" onClick={startCreate}>
             New spotlight
           </Button>
         }
       />
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold text-ink">
-            {editingId ? 'Edit spotlight' : 'Create spotlight'}
-          </h2>
-          <form className="space-y-4 rounded-xl border border-line bg-surface p-5" onSubmit={(e) => void onSubmit(e)}>
-            <Input
-              label="Title"
-              required
-              value={form.title}
-              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-            />
-            <label className="block space-y-1.5">
-              <span className="text-sm font-semibold text-ink">Description</span>
-              <textarea
-                className="min-h-24 w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-ink"
-                value={form.description}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, description: e.target.value }))
-                }
-              />
-            </label>
-            <div className="space-y-2">
-              <Input
-                label="Image URL"
-                required
-                value={form.imageUrl}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, imageUrl: e.target.value }))
-                }
-                helperText="Upload below or paste a URL."
-              />
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={uploading}
-                onChange={(e) => void onUpload(e.target.files?.[0] ?? null)}
-              />
-              {form.imageUrl ? (
+      <section className="mt-8">
+        <h2 className="text-lg font-semibold text-ink">All spotlights</h2>
+        {loading ? (
+          <p className="mt-4 text-ink-muted">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="mt-4 rounded-lg border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-ink-muted">
+            None yet — create one to appear on the student home.
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {rows.map((row) => (
+              <li
+                key={row.id}
+                className="flex gap-3 rounded-xl border border-line bg-surface p-3"
+              >
                 <img
-                  src={form.imageUrl}
+                  src={row.imageUrl}
                   alt=""
-                  className="mt-2 h-36 w-full rounded-lg border border-line object-cover"
+                  className="h-20 w-24 shrink-0 rounded-md object-cover"
                 />
-              ) : null}
-            </div>
-            <Input
-              label="Optional link"
-              value={form.linkUrl}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, linkUrl: e.target.value }))
-              }
-              helperText="External book link or in-app path."
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Select
-                label="Audience"
-                value={form.audience}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    audience: e.target.value as 'student' | 'all',
-                  }))
-                }
-                options={[
-                  { value: 'student', label: 'Students' },
-                  { value: 'all', label: 'All roles' },
-                ]}
-              />
-              <Input
-                label="Sort order"
-                type="number"
-                value={String(form.sortOrder)}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    sortOrder: Number(e.target.value) || 0,
-                  }))
-                }
-              />
-            </div>
-            <Switch
-              checked={form.active}
-              onChange={(checked) =>
-                setForm((f) => ({ ...f, active: checked }))
-              }
-              label="Active on dashboard"
-            />
-            <div className="flex gap-2">
-              <Button type="submit" loading={saving} disabled={uploading}>
-                {editingId ? 'Save changes' : 'Create'}
-              </Button>
-              {editingId ? (
-                <Button type="button" variant="secondary" onClick={startCreate}>
-                  Cancel
-                </Button>
-              ) : null}
-            </div>
-          </form>
-        </section>
-
-        <section>
-          <h2 className="text-lg font-semibold text-ink">All spotlights</h2>
-          {loading ? (
-            <p className="mt-4 text-ink-muted">Loading…</p>
-          ) : rows.length === 0 ? (
-            <p className="mt-4 text-ink-muted">
-              None yet — create one to appear on the student home.
-            </p>
-          ) : (
-            <ul className="mt-4 space-y-3">
-              {rows.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex gap-3 rounded-xl border border-line bg-surface p-3"
-                >
-                  <img
-                    src={row.imageUrl}
-                    alt=""
-                    className="h-20 w-24 shrink-0 rounded-md object-cover"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-semibold text-ink">
-                        {row.title}
-                      </p>
-                      <Chip tone={row.active ? 'success' : 'neutral'}>
-                        {row.active ? 'Active' : 'Off'}
-                      </Chip>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm text-ink-muted">
-                      {row.description || 'No description'}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate font-semibold text-ink">
+                      {row.title}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        className="!px-0"
-                        onClick={() => startEdit(row)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        className="!px-0 text-danger"
-                        onClick={() => requestDelete(row)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
+                    <Chip tone={row.active ? 'success' : 'neutral'}>
+                      {row.active ? 'Active' : 'Off'}
+                    </Chip>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+                  <p className="mt-1 line-clamp-2 text-sm text-ink-muted">
+                    {row.description || 'No description'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      className="!min-h-8 !px-0 !text-sm"
+                      onClick={() => startEdit(row)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      className="!min-h-8 !px-0 !text-sm text-danger"
+                      onClick={() => requestDelete(row)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <SlideOver
+        open={drawerOpen}
+        onClose={closeDrawer}
+        size="md"
+        eyebrow="Spotlight"
+        title={editingId ? 'Edit spotlight' : 'Create spotlight'}
+        description="Promoted books, tips, and links featured on the dashboard."
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={closeDrawer}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="admin-spotlight-form"
+              loading={saving}
+              disabled={uploading}
+            >
+              {editingId ? 'Save changes' : 'Create spotlight'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="admin-spotlight-form"
+          className="space-y-4"
+          onSubmit={(e) => void onSubmit(e)}
+        >
+          <Input
+            label="Title"
+            required
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+          />
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold text-ink">Description</span>
+            <textarea
+              className="min-h-24 w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-ink"
+              value={form.description}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, description: e.target.value }))
+              }
+            />
+          </label>
+          <div className="space-y-2">
+            <Input
+              label="Image URL"
+              required
+              value={form.imageUrl}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, imageUrl: e.target.value }))
+              }
+              helperText="Upload below or paste a URL."
+            />
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="block w-full text-sm text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent-subtle file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand"
+              disabled={uploading}
+              onChange={(e) => void onUpload(e.target.files?.[0] ?? null)}
+            />
+            {form.imageUrl ? (
+              <img
+                src={form.imageUrl}
+                alt=""
+                className="mt-2 h-36 w-full rounded-lg border border-line object-cover"
+              />
+            ) : null}
+          </div>
+          <Input
+            label="Optional link"
+            value={form.linkUrl}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, linkUrl: e.target.value }))
+            }
+            helperText="External book link or in-app path."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select
+              label="Audience"
+              value={form.audience}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  audience: e.target.value as 'student' | 'all',
+                }))
+              }
+              options={[
+                { value: 'student', label: 'Students' },
+                { value: 'all', label: 'All roles' },
+              ]}
+            />
+            <Input
+              label="Sort order"
+              type="number"
+              value={String(form.sortOrder)}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  sortOrder: Number(e.target.value) || 0,
+                }))
+              }
+            />
+          </div>
+          <Switch
+            checked={form.active}
+            onChange={(checked) =>
+              setForm((f) => ({ ...f, active: checked }))
+            }
+            label="Active on dashboard"
+          />
+        </form>
+      </SlideOver>
     </AppShell>
   )
 }

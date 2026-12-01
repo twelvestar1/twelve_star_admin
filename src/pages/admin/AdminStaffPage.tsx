@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { PencilSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -8,6 +8,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { SlideOver } from '../../components/ui/SlideOver'
 import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
@@ -156,12 +157,12 @@ export function AdminStaffPage() {
     setDraftGrants(row.role === 'moderator' ? row.permissions : [])
   }
 
-  function closePanel() {
+  const closePanel = useCallback(() => {
     setPanel('closed')
     setSelectedId(null)
     setCreateStep(1)
     setFieldErrors({})
-  }
+  }, [])
 
   function saveGrants() {
     if (!selected || selected.role !== 'moderator') return
@@ -369,233 +370,222 @@ export function AdminStaffPage() {
         </table>
       </div>
 
-      {panel !== 'closed' ? (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <button
-            type="button"
-            aria-label="Close"
-            className="absolute inset-0 bg-ink/40"
-            onClick={closePanel}
-          />
-          <aside className="relative z-10 flex h-full w-full max-w-3xl animate-[drawerIn_200ms_ease-out] flex-col bg-surface shadow-xl">
-            <div className="flex items-center justify-between border-b border-line px-5 py-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-brand">
-                  {panel === 'create' ? 'Add staff' : 'Edit staff'}
-                </p>
-                <h2 className="font-display text-xl font-semibold text-ink">
-                  {panel === 'create'
-                    ? createStep === 1
-                      ? 'Staff details'
-                      : 'Privileges'
-                    : selected
-                      ? `@${selected.username}`
-                      : 'Staff'}
-                </h2>
-              </div>
-              <Button type="button" variant="tertiary" onClick={closePanel}>
-                <XIcon className="h-5 w-5" />
-                Close
-              </Button>
-            </div>
-
-            {panel === 'create' ? (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="flex gap-2 border-b border-line px-5 py-3">
-                  <Chip tone={createStep === 1 ? 'active' : 'neutral'}>
-                    1 · Account
-                  </Chip>
-                  <Chip tone={createStep === 2 ? 'active' : 'neutral'}>
-                    2 · Privileges
-                  </Chip>
-                </div>
-
-                <div className="grid flex-1 gap-0 overflow-hidden lg:grid-cols-2">
-                  <div
-                    className={`space-y-4 overflow-y-auto p-5 ${
-                      createStep === 1 ? 'block' : 'hidden lg:block'
-                    }`}
-                  >
-                    <p className="text-sm text-ink-muted">
-                      Enter login details. Next, choose what this person can do.
-                    </p>
-                    <Input
-                      label="Username"
-                      name="username"
-                      required
-                      minLength={3}
-                      value={createForm.username}
-                      error={fieldErrors.username}
-                      onChange={(e) => {
-                        setCreateForm((f) => ({
-                          ...f,
-                          username: e.target.value,
-                        }))
-                        setFieldErrors((err) => ({
-                          ...err,
-                          username: undefined,
-                        }))
-                      }}
-                    />
-                    <Input
-                      label="Email"
-                      name="email"
-                      type="email"
-                      required
-                      value={createForm.email}
-                      error={fieldErrors.email}
-                      onChange={(e) => {
-                        setCreateForm((f) => ({ ...f, email: e.target.value }))
-                        setFieldErrors((err) => ({
-                          ...err,
-                          email: undefined,
-                        }))
-                      }}
-                    />
-                    <Input
-                      label="Temporary password"
-                      name="password"
-                      type="password"
-                      required
-                      minLength={6}
-                      helperText={
+      <SlideOver
+        open={panel !== 'closed'}
+        onClose={closePanel}
+        size="xl"
+        eyebrow={panel === 'create' ? 'Add staff' : 'Edit staff'}
+        title={
+          panel === 'create'
+            ? createStep === 1
+              ? 'Staff details'
+              : 'Privileges'
+            : selected
+              ? `@${selected.username}`
+              : 'Staff'
+        }
+        bodyClassName="flex flex-col overflow-hidden p-0"
+        footerClassName={
+          panel === 'create' ? 'justify-between' : 'justify-end'
+        }
+        footer={
+          panel === 'create' ? (
+            createStep === 1 ? (
+              <>
+                <Button type="button" variant="tertiary" onClick={closePanel}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (!validateCreateStep1()) {
+                      const msg =
                         createForm.password.length > 0 &&
                         createForm.password.length < 6
-                          ? `${createForm.password.length}/6 characters — keep typing.`
-                          : 'Min 6 characters. Temporary only — staff should change it after first login.'
-                      }
-                      error={fieldErrors.password}
-                      value={createForm.password}
-                      onChange={(e) => {
-                        setCreateForm((f) => ({
-                          ...f,
-                          password: e.target.value,
-                        }))
-                        setFieldErrors((err) => ({
-                          ...err,
-                          password: undefined,
-                        }))
-                      }}
-                    />
-                    <Select
-                      label="Role"
-                      name="role"
-                      value={createRole}
-                      onChange={(e) =>
-                        setCreateRole(e.target.value as 'admin' | 'moderator')
-                      }
-                      options={[
-                        {
-                          value: 'moderator',
-                          label: 'Moderator (limited privileges)',
-                        },
-                        { value: 'admin', label: 'Admin (full access)' },
-                      ]}
-                    />
-                  </div>
-
-                  <div
-                    className={`border-l border-line bg-paper/40 p-5 ${
-                      createStep === 2 ? 'block' : 'hidden lg:block'
-                    }`}
-                  >
-                    {createRole === 'admin' ? (
-                      <p className="text-sm text-ink-muted">
-                        Full admins inherit every privilege automatically. You
-                        can skip selecting boxes.
-                      </p>
-                    ) : (
-                      <>
-                        <p className="mb-4 text-sm text-ink-muted">
-                          Tick the privileges this moderator needs. You can
-                          change them later.
-                        </p>
-                        <PrivilegePicker />
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap justify-between gap-3 border-t border-line px-5 py-4">
-                  {createStep === 1 ? (
-                    <>
-                      <Button type="button" variant="tertiary" onClick={closePanel}>
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          if (!validateCreateStep1()) {
-                            const msg =
-                              createForm.password.length > 0 &&
-                              createForm.password.length < 6
-                                ? `Password needs at least 6 characters (you have ${createForm.password.length}).`
-                                : 'Fix the highlighted fields before continuing.'
-                            toast.warning(msg)
-                            return
-                          }
-                          setCreateStep(2)
-                        }}
-                      >
-                        Next · Privileges
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setCreateStep(1)}
-                      >
-                        Back
-                      </Button>
-                      <Button
-                        type="button"
-                        loading={creating}
-                        onClick={createStaff}
-                      >
-                        Create staff account
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
+                          ? `Password needs at least 6 characters (you have ${createForm.password.length}).`
+                          : 'Fix the highlighted fields before continuing.'
+                      toast.warning(msg)
+                      return
+                    }
+                    setCreateStep(2)
+                  }}
+                >
+                  Next · Privileges
+                </Button>
+              </>
             ) : (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="space-y-2 border-b border-line px-5 py-4 text-sm">
-                  <p>
-                    <span className="text-ink-muted">Email · </span>
-                    {selected?.email}
-                  </p>
-                  <p>
-                    <span className="text-ink-muted">Role · </span>
-                    {selected ? roleLabel(selected.role) : '—'}
-                  </p>
-                </div>
-                <div className="flex-1 overflow-y-auto p-5">
-                  {selected?.role === 'admin' ? (
-                    <p className="text-sm text-ink-muted">
-                      Full admins inherit every privilege automatically.
-                    </p>
-                  ) : (
-                    <PrivilegePicker disabled={!canManage} />
-                  )}
-                </div>
-                <div className="flex flex-wrap justify-end gap-3 border-t border-line px-5 py-4">
-                  <Button type="button" variant="tertiary" onClick={closePanel}>
-                    Close
-                  </Button>
-                  {canManage && selected?.role === 'moderator' ? (
-                    <Button type="button" onClick={saveGrants}>
-                      Save privileges
-                    </Button>
-                  ) : null}
-                </div>
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setCreateStep(1)}
+                >
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  loading={creating}
+                  onClick={createStaff}
+                >
+                  Create staff account
+                </Button>
+              </>
+            )
+          ) : (
+            <>
+              <Button type="button" variant="tertiary" onClick={closePanel}>
+                Close
+              </Button>
+              {canManage && selected?.role === 'moderator' ? (
+                <Button type="button" onClick={saveGrants}>
+                  Save privileges
+                </Button>
+              ) : null}
+            </>
+          )
+        }
+      >
+        {panel === 'create' ? (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="flex gap-2 border-b border-line px-5 py-3">
+              <Chip tone={createStep === 1 ? 'active' : 'neutral'}>
+                1 · Account
+              </Chip>
+              <Chip tone={createStep === 2 ? 'active' : 'neutral'}>
+                2 · Privileges
+              </Chip>
+            </div>
+
+            <div className="grid flex-1 gap-0 overflow-hidden lg:grid-cols-2">
+              <div
+                className={`space-y-4 overflow-y-auto p-5 ${
+                  createStep === 1 ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                <p className="text-sm text-ink-muted">
+                  Enter login details. Next, choose what this person can do.
+                </p>
+                <Input
+                  label="Username"
+                  name="username"
+                  required
+                  minLength={3}
+                  value={createForm.username}
+                  error={fieldErrors.username}
+                  onChange={(e) => {
+                    setCreateForm((f) => ({
+                      ...f,
+                      username: e.target.value,
+                    }))
+                    setFieldErrors((err) => ({
+                      ...err,
+                      username: undefined,
+                    }))
+                  }}
+                />
+                <Input
+                  label="Email"
+                  name="email"
+                  type="email"
+                  required
+                  value={createForm.email}
+                  error={fieldErrors.email}
+                  onChange={(e) => {
+                    setCreateForm((f) => ({ ...f, email: e.target.value }))
+                    setFieldErrors((err) => ({
+                      ...err,
+                      email: undefined,
+                    }))
+                  }}
+                />
+                <Input
+                  label="Temporary password"
+                  name="password"
+                  type="password"
+                  required
+                  minLength={6}
+                  helperText={
+                    createForm.password.length > 0 &&
+                    createForm.password.length < 6
+                      ? `${createForm.password.length}/6 characters — keep typing.`
+                      : 'Min 6 characters. Temporary only — staff should change it after first login.'
+                  }
+                  error={fieldErrors.password}
+                  value={createForm.password}
+                  onChange={(e) => {
+                    setCreateForm((f) => ({
+                      ...f,
+                      password: e.target.value,
+                    }))
+                    setFieldErrors((err) => ({
+                      ...err,
+                      password: undefined,
+                    }))
+                  }}
+                />
+                <Select
+                  label="Role"
+                  name="role"
+                  value={createRole}
+                  onChange={(e) =>
+                    setCreateRole(e.target.value as 'admin' | 'moderator')
+                  }
+                  options={[
+                    {
+                      value: 'moderator',
+                      label: 'Moderator (limited privileges)',
+                    },
+                    { value: 'admin', label: 'Admin (full access)' },
+                  ]}
+                />
               </div>
-            )}
-          </aside>
-        </div>
-      ) : null}
+
+              <div
+                className={`border-l border-line bg-paper/40 p-5 ${
+                  createStep === 2 ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                {createRole === 'admin' ? (
+                  <p className="text-sm text-ink-muted">
+                    Full admins inherit every privilege automatically. You can
+                    skip selecting boxes.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mb-4 text-sm text-ink-muted">
+                      Tick the privileges this moderator needs. You can change
+                      them later.
+                    </p>
+                    <PrivilegePicker />
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="space-y-2 border-b border-line px-5 py-4 text-sm">
+              <p>
+                <span className="text-ink-muted">Email · </span>
+                {selected?.email}
+              </p>
+              <p>
+                <span className="text-ink-muted">Role · </span>
+                {selected ? roleLabel(selected.role) : '—'}
+              </p>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              {selected?.role === 'admin' ? (
+                <p className="text-sm text-ink-muted">
+                  Full admins inherit every privilege automatically.
+                </p>
+              ) : (
+                <PrivilegePicker disabled={!canManage} />
+              )}
+            </div>
+          </div>
+        )}
+      </SlideOver>
 
       {confirmDialog}
     </AppShell>

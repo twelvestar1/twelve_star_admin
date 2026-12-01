@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { PlusIcon, XIcon } from '@phosphor-icons/react'
+import { PlusIcon } from '@phosphor-icons/react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
@@ -9,6 +9,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { DateField } from '../../components/ui/DateField'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
@@ -717,30 +718,52 @@ export function AdminUserDetailPage() {
                     {canCreateProject ? (
                       <Button
                         type="button"
-                        onClick={() => {
-                          setShowProjectForm((v) => !v)
-                          if (showProjectForm) setProjectDeadline('')
-                        }}
+                        onClick={() => setShowProjectForm(true)}
                       >
-                        {showProjectForm ? (
-                          <>
-                            <XIcon className="h-4 w-4" />
-                            Cancel
-                          </>
-                        ) : (
-                          <>
-                            <PlusIcon className="h-4 w-4" weight="bold" />
-                            Create project
-                          </>
-                        )}
+                        <PlusIcon className="h-4 w-4" weight="bold" />
+                        Create project
                       </Button>
                     ) : null}
                   </div>
 
-                  {showProjectForm && canCreateProject ? (
+                  <SlideOver
+                    open={showProjectForm && canCreateProject}
+                    onClose={() => {
+                      setShowProjectForm(false)
+                      setProjectDeadline('')
+                      setProjectIsPaid(false)
+                    }}
+                    size="lg"
+                    eyebrow="Company project"
+                    title="Create project"
+                    description={`Publish a project brief on behalf of ${titleName}.`}
+                    footer={
+                      <>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            setShowProjectForm(false)
+                            setProjectDeadline('')
+                            setProjectIsPaid(false)
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          form="admin-company-project-form"
+                          loading={creatingProject}
+                        >
+                          Publish project
+                        </Button>
+                      </>
+                    }
+                  >
                     <form
+                      id="admin-company-project-form"
                       onSubmit={onCreateProject}
-                      className="mt-4 space-y-3 rounded-md border border-line bg-paper/50 p-4"
+                      className="space-y-4"
                     >
                       <Input
                         name="title"
@@ -803,11 +826,8 @@ export function AdminUserDetailPage() {
                         onChange={setProjectIsPaid}
                         label="Paid project (currency fixed to USD)"
                       />
-                      <Button type="submit" disabled={creatingProject}>
-                        {creatingProject ? 'Creating…' : 'Publish project'}
-                      </Button>
                     </form>
-                  ) : null}
+                  </SlideOver>
 
                   {projectsLoading ? (
                     <p className="mt-4 text-sm text-ink-muted">
