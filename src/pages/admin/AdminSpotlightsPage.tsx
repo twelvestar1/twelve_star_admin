@@ -6,6 +6,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api, apiUpload } from '../../lib/api'
 
@@ -262,16 +263,13 @@ export function AdminSpotlightsPage() {
                 }
               />
             </div>
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, active: e.target.checked }))
-                }
-              />
-              Active on dashboard
-            </label>
+            <Switch
+              checked={form.active}
+              onChange={(checked) =>
+                setForm((f) => ({ ...f, active: checked }))
+              }
+              label="Active on dashboard"
+            />
             <div className="flex gap-2">
               <Button type="submit" loading={saving} disabled={uploading}>
                 {editingId ? 'Save changes' : 'Create'}

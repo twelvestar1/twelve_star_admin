@@ -109,7 +109,7 @@ export const DUMMY_PROJECTS: DummyProject[] = [
     deliverables:
       'Interview notes (3 participants) + one-page findings summary.',
     isPaid: true,
-    compensation: '£80',
+    compensation: '$80',
     deadlineLabel: '30 days from start',
     labels: ['UX', 'Research', 'Remote'],
     status: 'open',
@@ -136,7 +136,7 @@ export const DUMMY_PROJECTS: DummyProject[] = [
       'Draft a five-post content calendar for a fundraising week, with captions and suggested visuals.',
     deliverables: 'Content calendar table + 2 sample captions.',
     isPaid: true,
-    compensation: '£60',
+    compensation: '$60',
     deadlineLabel: '21 days from start',
     labels: ['Media', 'Copywriting'],
     status: 'open',
@@ -239,7 +239,7 @@ export const DUMMY_PARENT_REQUESTS: DummyParentRequest[] = [
     title: 'Junior UX research assistant',
     company: 'Northline Digital',
     isPaid: true,
-    compensation: '£80',
+    compensation: '$80',
     deadlineLabel: '30 days from start',
     description:
       'Help run lightweight user interviews and summarise findings. Paid project with async mentor support.',

@@ -6,6 +6,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
+import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api, apiUpload } from '../../lib/api'
 
@@ -182,7 +183,9 @@ export function AdminResourcesPage() {
   const [coverUrl, setCoverUrl] = useState('')
   const [tagInput, setTagInput] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  const [resourcePublished, setResourcePublished] = useState(true)
   const [mentorPhoto, setMentorPhoto] = useState('')
+  const [mentorPublished, setMentorPublished] = useState(true)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
@@ -217,6 +220,7 @@ export function AdminResourcesPage() {
     setCoverUrl('')
     setTags([])
     setTagInput('')
+    setResourcePublished(true)
     setShowResourceForm(true)
     setShowMentorForm(false)
     setEditingMentor(null)
@@ -227,6 +231,7 @@ export function AdminResourcesPage() {
     setCoverUrl(row.coverUrl ?? row.coverRaw ?? '')
     setTags(row.tags ?? [])
     setTagInput('')
+    setResourcePublished(row.published)
     setShowResourceForm(true)
     setShowMentorForm(false)
     setEditingMentor(null)
@@ -235,6 +240,7 @@ export function AdminResourcesPage() {
   function openCreateMentor() {
     setEditingMentor(null)
     setMentorPhoto('')
+    setMentorPublished(true)
     setShowMentorForm(true)
     setShowResourceForm(false)
     setEditingResource(null)
@@ -243,6 +249,7 @@ export function AdminResourcesPage() {
   function openEditMentor(row: MentorRow) {
     setEditingMentor(row)
     setMentorPhoto(row.photoUrl ?? row.photoKey ?? '')
+    setMentorPublished(row.published)
     setShowMentorForm(true)
     setShowResourceForm(false)
     setEditingResource(null)
@@ -539,14 +546,12 @@ export function AdminResourcesPage() {
               </Button>
             ) : null}
           </div>
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              name="published"
-              defaultChecked={editingResource?.published ?? true}
-            />
-            Published
-          </label>
+          <Switch
+            name="published"
+            checked={resourcePublished}
+            onChange={setResourcePublished}
+            label="Published"
+          />
           <Button type="submit" disabled={saving}>
             {saving
               ? 'Saving…'
@@ -706,14 +711,12 @@ export function AdminResourcesPage() {
                 className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
               />
             </label>
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                name="published"
-                defaultChecked={editingMentor?.published ?? true}
-              />
-              Published
-            </label>
+            <Switch
+              name="published"
+              checked={mentorPublished}
+              onChange={setMentorPublished}
+              label="Published"
+            />
             <Button type="submit" disabled={saving}>
               {saving
                 ? 'Saving…'

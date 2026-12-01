@@ -9,6 +9,7 @@ import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { DateField } from '../../components/ui/DateField'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -64,6 +65,7 @@ export function AdminUserDetailPage() {
   const [showProjectForm, setShowProjectForm] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [projectDeadline, setProjectDeadline] = useState('')
+  const [projectIsPaid, setProjectIsPaid] = useState(false)
   const [projects, setProjects] = useState<CompanyProject[]>([])
   const [projectsLoading, setProjectsLoading] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
@@ -282,6 +284,7 @@ export function AdminUserDetailPage() {
       toast.success('Project created for this company.')
       form.reset()
       setProjectDeadline('')
+      setProjectIsPaid(false)
       setShowProjectForm(false)
       await loadProjects(data.user.id)
     } catch (err) {
@@ -794,10 +797,12 @@ export function AdminUserDetailPage() {
                         placeholder="Comma-separated"
                         helperText="Optional discovery tags."
                       />
-                      <label className="flex items-center gap-2 text-sm text-ink">
-                        <input type="checkbox" name="isPaid" />
-                        Paid project (currency fixed to USD)
-                      </label>
+                      <Switch
+                        name="isPaid"
+                        checked={projectIsPaid}
+                        onChange={setProjectIsPaid}
+                        label="Paid project (currency fixed to USD)"
+                      />
                       <Button type="submit" disabled={creatingProject}>
                         {creatingProject ? 'Creating…' : 'Publish project'}
                       </Button>

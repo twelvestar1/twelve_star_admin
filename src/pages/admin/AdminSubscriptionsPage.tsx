@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { Switch } from '../../components/ui/Switch'
 import { Textarea } from '../../components/ui/Textarea'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
@@ -77,9 +78,9 @@ function planLabel(code: string) {
 }
 
 function formatPrice(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-GB', {
+  return new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency,
+    currency: currency || 'USD',
     minimumFractionDigits: 2,
   }).format(amount / 100)
 }
@@ -196,7 +197,7 @@ const EMPTY_PLAN: Omit<Plan, 'createdAt' | 'updatedAt'> = {
   active: true,
   interval: 'month',
   priceAmount: 0,
-  currency: 'GBP',
+  currency: 'USD',
   features: [],
   trialDays: 0,
   sortOrder: 0,
@@ -338,15 +339,11 @@ function PlanForm({
         helperText="Each line becomes a bullet point shown to users."
       />
 
-      <label className="flex items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          checked={form.active}
-          onChange={(e) => set('active', e.target.checked)}
-          className="size-4 rounded border-line"
-        />
-        Active (visible to users)
-      </label>
+      <Switch
+        checked={form.active}
+        onChange={(checked) => set('active', checked)}
+        label="Active (visible to users)"
+      />
 
       <div className="flex gap-3">
         <Button type="submit" loading={saving}>

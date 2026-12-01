@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 
@@ -222,17 +223,15 @@ export function AdminSurveyPage() {
                     <p className="text-sm font-semibold text-ink">
                       Question {index + 1}
                     </p>
-                    <div className="flex items-center gap-2">
-                      <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
-                        <input
-                          type="checkbox"
-                          checked={q.active}
-                          onChange={(e) =>
-                            updateQuestion(index, { active: e.target.checked })
-                          }
-                        />
-                        Active
-                      </label>
+                    <div className="flex items-center gap-3">
+                      <Switch
+                        checked={q.active}
+                        onChange={(checked) =>
+                          updateQuestion(index, { active: checked })
+                        }
+                        label="Active"
+                        className="items-center gap-2"
+                      />
                       <Button
                         type="button"
                         variant="tertiary"
