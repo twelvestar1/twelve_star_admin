@@ -15,6 +15,7 @@ type SurveyQuestion = {
   text: string
   options: string[]
   active: boolean
+  allowMultiple: boolean
 }
 
 function asOptions(options: unknown): string[] {
@@ -52,6 +53,7 @@ export function AdminSurveyPage() {
             ...q,
             options: asOptions(q.options),
             active: true,
+            allowMultiple: Boolean(q.allowMultiple),
           })),
         }
       })
@@ -63,6 +65,7 @@ export function AdminSurveyPage() {
           text: q.text,
           options: asOptions(q.options),
           active: q.active !== false,
+          allowMultiple: Boolean(q.allowMultiple),
         })),
       )
       setError(null)
@@ -96,6 +99,7 @@ export function AdminSurveyPage() {
         text: '',
         options: ['Option A', 'Option B'],
         active: true,
+        allowMultiple: false,
         version: 1,
       },
     ])
@@ -135,6 +139,7 @@ export function AdminSurveyPage() {
             text: q.text,
             options: q.options,
             active: q.active,
+            allowMultiple: q.allowMultiple,
             version: q.version,
           })),
         }),
@@ -268,6 +273,14 @@ export function AdminSurveyPage() {
                     }
                     helperText="Shown as choices on the public survey."
                   />
+                  <Switch
+                    checked={q.allowMultiple}
+                    onChange={(checked) =>
+                      updateQuestion(index, { allowMultiple: checked })
+                    }
+                    label="Allow multiple options"
+                    description="Students can select more than one answer for this question."
+                  />
                 </div>
               ) : (
                 <>
@@ -275,9 +288,14 @@ export function AdminSurveyPage() {
                     <h2 className="text-base font-semibold text-ink">
                       {q.position}. {q.text}
                     </h2>
-                    <Chip tone={q.active ? 'success' : 'neutral'}>
-                      {q.active ? 'Active' : 'Inactive'} · v{q.version}
-                    </Chip>
+                    <div className="flex flex-wrap gap-2">
+                      {q.allowMultiple ? (
+                        <Chip tone="neutral">Multi-select</Chip>
+                      ) : null}
+                      <Chip tone={q.active ? 'success' : 'neutral'}>
+                        {q.active ? 'Active' : 'Inactive'} · v{q.version}
+                      </Chip>
+                    </div>
                   </div>
                   <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-muted">
                     {q.options.map((opt) => (
