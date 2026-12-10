@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
@@ -37,6 +37,8 @@ export function AdminSurveyPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
+  const listRef = useRef<HTMLOListElement>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -92,17 +94,25 @@ export function AdminSurveyPage() {
 
   function addQuestion() {
     setEditing(true)
-    setQuestions((prev) => [
-      ...prev,
-      {
-        position: prev.length + 1,
-        text: '',
-        options: ['Option A', 'Option B'],
-        active: true,
-        allowMultiple: false,
-        version: 1,
-      },
-    ])
+    setQuestions((prev) => {
+      const newIndex = prev.length
+      setExpandedIndex(newIndex)
+      requestAnimationFrame(() => {
+        const el = listRef.current?.children[newIndex] as HTMLElement | undefined
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      })
+      return [
+        ...prev,
+        {
+          position: newIndex + 1,
+          text: '',
+          options: ['Option A', 'Option B'],
+          active: true,
+          allowMultiple: false,
+          version: 1,
+        },
+      ]
+    })
   }
 
   function removeQuestion(index: number) {
@@ -177,6 +187,7 @@ export function AdminSurveyPage() {
                   variant="tertiary"
                   onClick={() => {
                     setEditing(false)
+                    setExpandedIndex(null)
                     void load()
                   }}
                 >
@@ -216,96 +227,147 @@ export function AdminSurveyPage() {
           )}
         </p>
       ) : (
-        <ol className="mt-8 max-w-3xl space-y-4">
-          {questions.map((q, index) => (
-            <li
-              key={q.id ?? `new-${index}`}
-              className="rounded-lg border border-line bg-surface p-4 md:p-6"
-            >
-              {editing ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ink">
-                      Question {index + 1}
-                    </p>
-                    <div className="flex items-center gap-3">
-                      <Switch
-                        checked={q.active}
-                        onChange={(checked) =>
-                          updateQuestion(index, { active: checked })
+        <ol ref={listRef} className="mt-8 max-w-3xl space-y-4">
+          {questions.map((q, index) => {
+            const isExpanded = !editing
+              ? false
+              : expandedIndex === index
+            const isNew = !q.id
+
+            return (
+              <li
+                key={q.id ?? `new-${index}`}
+                className={`rounded-lg border bg-surface transition-shadow ${
+                  isNew && editing
+                    ? 'border-brand/40 shadow-[0_0_0_2px_rgba(124,92,191,0.12)]'
+                    : 'border-line'
+                } ${editing ? '' : 'p-4 md:p-6'}`}
+              >
+                {editing && !isExpanded ? (
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left md:px-6 md:py-4"
+                    onClick={() => setExpandedIndex(index)}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 text-sm font-bold text-brand">
+                        {index + 1}
+                      </span>
+                      <span className="truncate text-sm font-medium text-ink">
+                        {q.text || '(untitled question)'}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {!q.active ? (
+                        <Chip tone="neutral">Inactive</Chip>
+                      ) : null}
+                      <span className="text-xs text-ink-muted">
+                        {q.options.length} option{q.options.length !== 1 ? 's' : ''}
+                      </span>
+                      <span className="text-ink-subtle" aria-hidden="true">▸</span>
+                    </div>
+                  </button>
+                ) : editing && isExpanded ? (
+                  <div className="space-y-3 p-4 md:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ink">
+                        Question {index + 1}
+                        {isNew ? (
+                          <span className="ml-2 text-xs font-normal text-brand">
+                            New
+                          </span>
+                        ) : null}
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <Switch
+                          checked={q.active}
+                          onChange={(checked) =>
+                            updateQuestion(index, { active: checked })
+                          }
+                          label="Active"
+                          className="items-center gap-2"
+                        />
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          className="!min-h-8 !px-2 !text-sm"
+                          onClick={() => removeQuestion(index)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-semibold text-ink">
+                        Question text
+                      </label>
+                      <textarea
+                        className="min-h-20 w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-brand"
+                        value={q.text}
+                        onChange={(e) =>
+                          updateQuestion(index, { text: e.target.value })
                         }
-                        label="Active"
-                        className="items-center gap-2"
+                        rows={2}
+                        autoFocus={isNew}
                       />
+                    </div>
+                    <Input
+                      label="Options (comma-separated)"
+                      value={q.options.join(', ')}
+                      onChange={(e) =>
+                        updateQuestion(index, {
+                          options: e.target.value
+                            .split(',')
+                            .map((o) => o.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      helperText="Shown as choices on the public survey."
+                    />
+                    <Switch
+                      checked={q.allowMultiple}
+                      onChange={(checked) =>
+                        updateQuestion(index, { allowMultiple: checked })
+                      }
+                      label="Allow multiple answers"
+                      description="Students can select more than one answer for this question."
+                    />
+                    <div className="flex justify-end pt-1">
                       <Button
                         type="button"
-                        variant="tertiary"
-                        className="!min-h-8 !px-2 !text-sm"
-                        onClick={() => removeQuestion(index)}
+                        variant="secondary"
+                        className="!min-h-8 !px-3 !text-sm"
+                        onClick={() => setExpandedIndex(null)}
                       >
-                        Remove
+                        Done
                       </Button>
                     </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-semibold text-ink">
-                      Question text
-                    </label>
-                    <textarea
-                      className="min-h-20 w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-brand"
-                      value={q.text}
-                      onChange={(e) =>
-                        updateQuestion(index, { text: e.target.value })
-                      }
-                      rows={2}
-                    />
-                  </div>
-                  <Input
-                    label="Options (comma-separated)"
-                    value={q.options.join(', ')}
-                    onChange={(e) =>
-                      updateQuestion(index, {
-                        options: e.target.value
-                          .split(',')
-                          .map((o) => o.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                    helperText="Shown as choices on the public survey."
-                  />
-                  <Switch
-                    checked={q.allowMultiple}
-                    onChange={(checked) =>
-                      updateQuestion(index, { allowMultiple: checked })
-                    }
-                    label="Allow multiple answers"
-                    description="Students can select more than one answer for this question."
-                  />
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h2 className="text-base font-semibold text-ink">
-                      {q.position}. {q.text}
-                    </h2>
-                    <div className="flex flex-wrap gap-2">
-                      {q.allowMultiple ? (
-                        <Chip tone="neutral">Multi-select</Chip>
-                      ) : null}
-                      <Chip tone={q.active ? 'success' : 'neutral'}>
-                        {q.active ? 'Active' : 'Inactive'} · v{q.version}
-                      </Chip>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h2 className="text-base font-semibold text-ink">
+                        {q.position}. {q.text}
+                      </h2>
+                      <div className="flex flex-wrap gap-2">
+                        {q.allowMultiple ? (
+                          <Chip tone="neutral">Multi-select</Chip>
+                        ) : null}
+                        <Chip tone={q.active ? 'success' : 'neutral'}>
+                          {q.active ? 'Active' : 'Inactive'} · v{q.version}
+                        </Chip>
+                      </div>
                     </div>
-                  </div>
-                  <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-muted">
-                    {q.options.map((opt) => (
-                      <li key={opt}>{opt}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </li>
-          ))}
+                    <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-muted">
+                      {q.options.map((opt) => (
+                        <li key={opt}>{opt}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </li>
+            )
+          })}
         </ol>
       )}
     </AppShell>
