@@ -278,7 +278,7 @@ export function AdminSurveyPage() {
                     onChange={(checked) =>
                       updateQuestion(index, { allowMultiple: checked })
                     }
-                    label="Allow multiple options"
+                    label="Allow multiple answers"
                     description="Students can select more than one answer for this question."
                   />
                 </div>
