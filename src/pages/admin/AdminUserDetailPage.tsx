@@ -148,6 +148,24 @@ export function AdminUserDetailPage() {
     })
   }
 
+  async function cancelDeletion() {
+    if (!data) return
+    setBusy(true)
+    try {
+      await api(`/admin/users/${data.user.id}/deletion/cancel`, {
+        method: 'POST',
+      })
+      toast.success('Account deletion cancelled.')
+      await load()
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : 'Could not cancel deletion.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function setCompanyVerification(
     verificationStatus: 'approved' | 'rejected' | 'suspended' | 'pending',
   ) {
@@ -339,11 +357,22 @@ export function AdminUserDetailPage() {
         <div className="mt-8 grid gap-10 lg:grid-cols-[14rem_minmax(0,1fr)]">
           <div className="flex flex-col items-start gap-3">
             <Avatar src={data.pictureUrl} name={titleName} size="lg" />
-            <Chip tone={data.user.status === 'active' ? 'success' : 'danger'}>
-              {data.user.status}
+            <Chip tone={data.user.status === 'active' ? 'success' : data.user.status === 'pending_deletion' ? 'waiting' : 'danger'}>
+              {data.user.status === 'pending_deletion' ? 'pending deletion' : data.user.status}
             </Chip>
+            {data.user.status === 'pending_deletion' && canSuspend ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void cancelDeletion()}
+              >
+                Cancel deletion
+              </Button>
+            ) : null}
             {data.user.role !== 'admin' &&
             data.user.role !== 'moderator' &&
+            data.user.status !== 'pending_deletion' &&
             canSuspend ? (
               <div className="flex flex-col gap-2">
                 {data.user.status === 'active' ? (
@@ -355,7 +384,7 @@ export function AdminUserDetailPage() {
                   >
                     Suspend
                   </Button>
-                ) : (
+                ) : data.user.status === 'suspended' ? (
                   <Button
                     type="button"
                     variant="secondary"
@@ -364,7 +393,7 @@ export function AdminUserDetailPage() {
                   >
                     Reactivate
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : null}
           </div>
