@@ -34,6 +34,7 @@ type MentorRow = {
   bio?: string
   photoKey?: string | null
   photoUrl?: string | null
+  linkUrl?: string | null
 }
 
 const MENTOR_FIELDS = [
@@ -202,7 +203,7 @@ export function AdminResourcesPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : 'Could not load resources or mentors.',
+          : 'Could not load resources or Career Guide.',
       )
     }
   }, [])
@@ -303,8 +304,8 @@ export function AdminResourcesPage() {
     ask({
       title: next ? `Publish ${row.name}?` : `Unpublish ${row.name}?`,
       description: next
-        ? 'This mentor will appear in the gallery.'
-        : 'This mentor will be hidden from the gallery.',
+        ? 'This item will appear in Career Guide.'
+        : 'This item will be hidden from Career Guide.',
       confirmLabel: next ? 'Publish' : 'Unpublish',
       tone: next ? 'primary' : 'danger',
       onConfirm: async () => {
@@ -313,7 +314,7 @@ export function AdminResourcesPage() {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
-          toast.success(next ? 'Mentor published' : 'Mentor unpublished')
+          toast.success(next ? 'Published' : 'Unpublished')
           await load()
         } catch (err) {
           toast.error(err instanceof ApiError ? err.message : 'Update failed')
@@ -380,6 +381,7 @@ export function AdminResourcesPage() {
         field: String(fd.get('field') ?? '').trim(),
         bio: String(fd.get('bio') ?? '').trim(),
         photoKey: mentorPhoto.trim() || null,
+        linkUrl: String(fd.get('linkUrl') ?? '').trim() || null,
         published: fd.get('published') === 'on',
       }
       if (editingMentor) {
@@ -387,22 +389,23 @@ export function AdminResourcesPage() {
           method: 'PATCH',
           body: JSON.stringify(body),
         })
-        toast.success('Mentor updated.')
+        toast.success('Career Guide item updated.')
       } else {
         await api('/admin/mentors', {
           method: 'POST',
           body: JSON.stringify({
             ...body,
             photoKey: body.photoKey || undefined,
+            linkUrl: body.linkUrl || undefined,
           }),
         })
-        toast.success('Mentor added.')
+        toast.success('Career Guide item added.')
       }
       closeForms()
       await load()
     } catch (err) {
       toast.error(
-        err instanceof ApiError ? err.message : 'Could not save mentor.',
+        err instanceof ApiError ? err.message : 'Could not save Career Guide item.',
       )
     } finally {
       setSaving(false)
@@ -519,9 +522,9 @@ export function AdminResourcesPage() {
 
       <section className="mt-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-ink">Mentor gallery</h2>
+          <h2 className="text-lg font-semibold text-ink">Career Guide</h2>
           <Button type="button" variant="secondary" onClick={openCreateMentor}>
-            Add mentor
+            Add guide item
           </Button>
         </div>
 
@@ -529,8 +532,9 @@ export function AdminResourcesPage() {
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
-                <th className="px-4 py-3">Mentor</th>
+                <th className="px-4 py-3">Title</th>
                 <th className="px-4 py-3">Field</th>
+                <th className="px-4 py-3">Link</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Actions</th>
               </tr>
@@ -539,10 +543,10 @@ export function AdminResourcesPage() {
               {mentors.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={5}
                     className="px-4 py-8 text-center text-ink-muted"
                   >
-                    No mentors yet.
+                    No Career Guide items yet.
                   </td>
                 </tr>
               ) : (
@@ -550,7 +554,7 @@ export function AdminResourcesPage() {
                   <tr key={m.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-3 font-medium text-ink">
                       <div className="flex items-center gap-3">
-                        <div className="h-11 w-11 overflow-hidden rounded-full border border-line bg-paper">
+                        <div className="h-11 w-11 overflow-hidden rounded-md border border-line bg-paper">
                           {m.photoUrl ? (
                             <img
                               src={m.photoUrl}
@@ -567,6 +571,20 @@ export function AdminResourcesPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-ink-muted">{m.field}</td>
+                    <td className="px-4 py-3 text-ink-muted">
+                      {m.linkUrl ? (
+                        <a
+                          href={m.linkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-brand hover:underline"
+                        >
+                          Open
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <Chip tone={m.published ? 'success' : 'neutral'}>
                         {m.published ? 'Published' : 'Draft'}
@@ -739,9 +757,9 @@ export function AdminResourcesPage() {
         open={showMentorForm}
         onClose={closeForms}
         size="md"
-        eyebrow="Mentor gallery"
-        title={editingMentor ? 'Edit mentor' : 'New mentor'}
-        description="Featured mentors appear in the student career gallery when published."
+        eyebrow="Career Guide"
+        title={editingMentor ? 'Edit guide item' : 'New guide item'}
+        description="Industry cards appear in Career Guide when published. Add a link to make a card clickable."
         footer={
           <>
             <Button type="button" variant="secondary" onClick={closeForms}>
@@ -752,7 +770,7 @@ export function AdminResourcesPage() {
               form="admin-mentor-form"
               loading={saving}
             >
-              {editingMentor ? 'Save changes' : 'Save mentor'}
+              {editingMentor ? 'Save changes' : 'Save item'}
             </Button>
           </>
         }
@@ -765,25 +783,34 @@ export function AdminResourcesPage() {
         >
           <Input
             name="name"
-            label="Name"
+            label="Title"
             required
             defaultValue={editingMentor?.name ?? ''}
+            helperText="Card title — e.g. pathway or day-in-the-life topic."
           />
           <Select
             name="field"
-            label="Field"
+            label="Field / industry"
             required
             defaultValue={editingMentor?.field ?? MENTOR_FIELDS[0]}
             options={MENTOR_FIELDS.map((f) => ({ value: f, label: f }))}
           />
           <ImagePicker
-            label="Mentor photo (optional)"
+            label="Industry image (optional)"
             category="mentors"
             value={mentorPhoto}
             onChange={setMentorPhoto}
           />
+          <Input
+            name="linkUrl"
+            label="Link / URL (optional)"
+            type="url"
+            defaultValue={editingMentor?.linkUrl ?? ''}
+            helperText="If set, the student card opens this link."
+            placeholder="https://"
+          />
           <label className="block space-y-1.5 text-sm">
-            <span className="font-semibold text-ink">Bio</span>
+            <span className="font-semibold text-ink">Description</span>
             <textarea
               name="bio"
               required
