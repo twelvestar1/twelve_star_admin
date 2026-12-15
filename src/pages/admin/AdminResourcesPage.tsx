@@ -26,18 +26,18 @@ type ResourceRow = {
   tags?: string[]
 }
 
-type MentorRow = {
+type CareerGuideRow = {
   id: string
-  name: string
+  title: string
   field: string
   published: boolean
-  bio?: string
+  description?: string
   photoKey?: string | null
   photoUrl?: string | null
   linkUrl?: string | null
 }
 
-const MENTOR_FIELDS = [
+const CAREER_GUIDE_FIELDS = [
   'Technology/AI',
   'Medicine & Health',
   'Engineering',
@@ -93,7 +93,7 @@ function ImagePicker({
   onChange,
 }: {
   label: string
-  category: 'resources' | 'mentors'
+  category: 'resources' | 'career_guides'
   value: string
   onChange: (url: string) => void
 }) {
@@ -173,31 +173,31 @@ function ImagePicker({
 
 export function AdminResourcesPage() {
   const [resources, setResources] = useState<ResourceRow[]>([])
-  const [mentors, setMentors] = useState<MentorRow[]>([])
+  const [careerGuides, setCareerGuides] = useState<CareerGuideRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [editingResource, setEditingResource] = useState<ResourceRow | null>(
     null,
   )
-  const [editingMentor, setEditingMentor] = useState<MentorRow | null>(null)
+  const [editingCareerGuide, setEditingCareerGuide] = useState<CareerGuideRow | null>(null)
   const [showResourceForm, setShowResourceForm] = useState(false)
-  const [showMentorForm, setShowMentorForm] = useState(false)
+  const [showCareerGuideForm, setShowCareerGuideForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [coverUrl, setCoverUrl] = useState('')
   const [tagInput, setTagInput] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [resourcePublished, setResourcePublished] = useState(true)
-  const [mentorPhoto, setMentorPhoto] = useState('')
-  const [mentorPublished, setMentorPublished] = useState(true)
+  const [guidePhoto, setGuidePhoto] = useState('')
+  const [guidePublished, setGuidePublished] = useState(true)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
 
   const load = useCallback(async () => {
     try {
-      const [r, m] = await Promise.all([
+      const [r, guidesRes] = await Promise.all([
         api<{ resources: ResourceRow[] }>('/admin/resources'),
-        api<{ mentors: MentorRow[] }>('/admin/mentors'),
+        api<{ careerGuides: CareerGuideRow[] }>('/admin/career-guides'),
       ])
       setResources(r.resources)
-      setMentors(m.mentors)
+      setCareerGuides(guidesRes.careerGuides)
       setError(null)
     } catch (err) {
       setError(
@@ -224,8 +224,8 @@ export function AdminResourcesPage() {
     setTagInput('')
     setResourcePublished(true)
     setShowResourceForm(true)
-    setShowMentorForm(false)
-    setEditingMentor(null)
+    setShowCareerGuideForm(false)
+    setEditingCareerGuide(null)
   }
 
   function openEditResource(row: ResourceRow) {
@@ -235,37 +235,37 @@ export function AdminResourcesPage() {
     setTagInput('')
     setResourcePublished(row.published)
     setShowResourceForm(true)
-    setShowMentorForm(false)
-    setEditingMentor(null)
+    setShowCareerGuideForm(false)
+    setEditingCareerGuide(null)
   }
 
-  function openCreateMentor() {
-    setEditingMentor(null)
-    setMentorPhoto('')
-    setMentorPublished(true)
-    setShowMentorForm(true)
+  function openCreateCareerGuide() {
+    setEditingCareerGuide(null)
+    setGuidePhoto('')
+    setGuidePublished(true)
+    setShowCareerGuideForm(true)
     setShowResourceForm(false)
     setEditingResource(null)
   }
 
-  function openEditMentor(row: MentorRow) {
-    setEditingMentor(row)
-    setMentorPhoto(row.photoUrl ?? row.photoKey ?? '')
-    setMentorPublished(row.published)
-    setShowMentorForm(true)
+  function openEditCareerGuide(row: CareerGuideRow) {
+    setEditingCareerGuide(row)
+    setGuidePhoto(row.photoUrl ?? row.photoKey ?? '')
+    setGuidePublished(row.published)
+    setShowCareerGuideForm(true)
     setShowResourceForm(false)
     setEditingResource(null)
   }
 
   function closeForms() {
     setShowResourceForm(false)
-    setShowMentorForm(false)
+    setShowCareerGuideForm(false)
     setEditingResource(null)
-    setEditingMentor(null)
+    setEditingCareerGuide(null)
     setCoverUrl('')
     setTags([])
     setTagInput('')
-    setMentorPhoto('')
+    setGuidePhoto('')
   }
 
   function addTagFromInput() {
@@ -299,10 +299,10 @@ export function AdminResourcesPage() {
     })
   }
 
-  function toggleMentor(row: MentorRow) {
+  function toggleCareerGuide(row: CareerGuideRow) {
     const next = !row.published
     ask({
-      title: next ? `Publish ${row.name}?` : `Unpublish ${row.name}?`,
+      title: next ? `Publish ${row.title}?` : `Unpublish ${row.title}?`,
       description: next
         ? 'This item will appear in Career Guide.'
         : 'This item will be hidden from Career Guide.',
@@ -310,7 +310,7 @@ export function AdminResourcesPage() {
       tone: next ? 'primary' : 'danger',
       onConfirm: async () => {
         try {
-          await api(`/admin/mentors/${row.id}`, {
+          await api(`/admin/career-guides/${row.id}`, {
             method: 'PATCH',
             body: JSON.stringify({ published: next }),
           })
@@ -371,27 +371,27 @@ export function AdminResourcesPage() {
     }
   }
 
-  async function onSaveMentor(e: FormEvent<HTMLFormElement>) {
+  async function onSaveCareerGuide(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     setSaving(true)
     try {
       const body = {
-        name: String(fd.get('name') ?? '').trim(),
+        title: String(fd.get('title') ?? '').trim(),
         field: String(fd.get('field') ?? '').trim(),
-        bio: String(fd.get('bio') ?? '').trim(),
-        photoKey: mentorPhoto.trim() || null,
+        description: String(fd.get('description') ?? '').trim(),
+        photoKey: guidePhoto.trim() || null,
         linkUrl: String(fd.get('linkUrl') ?? '').trim() || null,
         published: fd.get('published') === 'on',
       }
-      if (editingMentor) {
-        await api(`/admin/mentors/${editingMentor.id}`, {
+      if (editingCareerGuide) {
+        await api(`/admin/career-guides/${editingCareerGuide.id}`, {
           method: 'PATCH',
           body: JSON.stringify(body),
         })
         toast.success('Career Guide item updated.')
       } else {
-        await api('/admin/mentors', {
+        await api('/admin/career-guides', {
           method: 'POST',
           body: JSON.stringify({
             ...body,
@@ -523,7 +523,7 @@ export function AdminResourcesPage() {
       <section className="mt-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-ink">Career Guide</h2>
-          <Button type="button" variant="secondary" onClick={openCreateMentor}>
+          <Button type="button" variant="secondary" onClick={openCreateCareerGuide}>
             Add guide item
           </Button>
         </div>
@@ -540,7 +540,7 @@ export function AdminResourcesPage() {
               </tr>
             </thead>
             <tbody>
-              {mentors.length === 0 ? (
+              {careerGuides.length === 0 ? (
                 <tr>
                   <td
                     colSpan={5}
@@ -550,31 +550,31 @@ export function AdminResourcesPage() {
                   </td>
                 </tr>
               ) : (
-                mentors.map((m) => (
-                  <tr key={m.id} className="border-b border-line last:border-0">
+                careerGuides.map((guide) => (
+                  <tr key={guide.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-3 font-medium text-ink">
                       <div className="flex items-center gap-3">
                         <div className="h-11 w-11 overflow-hidden rounded-md border border-line bg-paper">
-                          {m.photoUrl ? (
+                          {guide.photoUrl ? (
                             <img
-                              src={m.photoUrl}
+                              src={guide.photoUrl}
                               alt=""
                               className="h-full w-full object-cover"
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center text-xs font-semibold text-brand">
-                              {m.name.slice(0, 1)}
+                              {guide.title.slice(0, 1)}
                             </div>
                           )}
                         </div>
-                        <span>{m.name}</span>
+                        <span>{guide.title}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-ink-muted">{m.field}</td>
+                    <td className="px-4 py-3 text-ink-muted">{guide.field}</td>
                     <td className="px-4 py-3 text-ink-muted">
-                      {m.linkUrl ? (
+                      {guide.linkUrl ? (
                         <a
-                          href={m.linkUrl}
+                          href={guide.linkUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-brand hover:underline"
@@ -586,8 +586,8 @@ export function AdminResourcesPage() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <Chip tone={m.published ? 'success' : 'neutral'}>
-                        {m.published ? 'Published' : 'Draft'}
+                      <Chip tone={guide.published ? 'success' : 'neutral'}>
+                        {guide.published ? 'Published' : 'Draft'}
                       </Chip>
                     </td>
                     <td className="px-4 py-3">
@@ -596,7 +596,7 @@ export function AdminResourcesPage() {
                           type="button"
                           variant="secondary"
                           className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => openEditMentor(m)}
+                          onClick={() => openEditCareerGuide(guide)}
                         >
                           Edit
                         </Button>
@@ -604,9 +604,9 @@ export function AdminResourcesPage() {
                           type="button"
                           variant="secondary"
                           className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => toggleMentor(m)}
+                          onClick={() => toggleCareerGuide(guide)}
                         >
-                          {m.published ? 'Unpublish' : 'Publish'}
+                          {guide.published ? 'Unpublish' : 'Publish'}
                         </Button>
                       </div>
                     </td>
@@ -754,11 +754,11 @@ export function AdminResourcesPage() {
       </SlideOver>
 
       <SlideOver
-        open={showMentorForm}
+        open={showCareerGuideForm}
         onClose={closeForms}
         size="md"
         eyebrow="Career Guide"
-        title={editingMentor ? 'Edit guide item' : 'New guide item'}
+        title={editingCareerGuide ? 'Edit guide item' : 'New guide item'}
         description="Industry cards appear in Career Guide when published. Add a link to make a card clickable."
         footer={
           <>
@@ -767,62 +767,62 @@ export function AdminResourcesPage() {
             </Button>
             <Button
               type="submit"
-              form="admin-mentor-form"
+              form="admin-career-guide-form"
               loading={saving}
             >
-              {editingMentor ? 'Save changes' : 'Save item'}
+              {editingCareerGuide ? 'Save changes' : 'Save item'}
             </Button>
           </>
         }
       >
         <form
-          id="admin-mentor-form"
-          key={editingMentor?.id ?? 'new-mentor'}
-          onSubmit={onSaveMentor}
+          id="admin-career-guide-form"
+          key={editingCareerGuide?.id ?? 'new-career-guide'}
+          onSubmit={onSaveCareerGuide}
           className="space-y-4"
         >
           <Input
-            name="name"
+            name="title"
             label="Title"
             required
-            defaultValue={editingMentor?.name ?? ''}
+            defaultValue={editingCareerGuide?.title ?? ''}
             helperText="Card title — e.g. pathway or day-in-the-life topic."
           />
           <Select
             name="field"
             label="Field / industry"
             required
-            defaultValue={editingMentor?.field ?? MENTOR_FIELDS[0]}
-            options={MENTOR_FIELDS.map((f) => ({ value: f, label: f }))}
+            defaultValue={editingCareerGuide?.field ?? CAREER_GUIDE_FIELDS[0]}
+            options={CAREER_GUIDE_FIELDS.map((f) => ({ value: f, label: f }))}
           />
           <ImagePicker
             label="Industry image (optional)"
-            category="mentors"
-            value={mentorPhoto}
-            onChange={setMentorPhoto}
+            category="career_guides"
+            value={guidePhoto}
+            onChange={setGuidePhoto}
           />
           <Input
             name="linkUrl"
             label="Link / URL (optional)"
             type="url"
-            defaultValue={editingMentor?.linkUrl ?? ''}
+            defaultValue={editingCareerGuide?.linkUrl ?? ''}
             helperText="If set, the student card opens this link."
             placeholder="https://"
           />
           <label className="block space-y-1.5 text-sm">
             <span className="font-semibold text-ink">Description</span>
             <textarea
-              name="bio"
+              name="description"
               required
               rows={3}
-              defaultValue={editingMentor?.bio ?? ''}
+              defaultValue={editingCareerGuide?.description ?? ''}
               className="w-full rounded-md border border-line bg-surface px-3 py-2 text-ink"
             />
           </label>
           <Switch
             name="published"
-            checked={mentorPublished}
-            onChange={setMentorPublished}
+            checked={guidePublished}
+            onChange={setGuidePublished}
             label="Published"
           />
         </form>
