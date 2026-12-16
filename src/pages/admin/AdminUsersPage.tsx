@@ -11,6 +11,7 @@ import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import { roleLabel, type UserRole } from '../../lib/roles'
+import { formatDateTime } from '../../lib/dates'
 
 type AdminUser = {
   id: string
@@ -323,6 +324,7 @@ export function AdminUsersPage() {
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3">Role</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Joined</th>
                   <th className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
@@ -330,7 +332,7 @@ export function AdminUsersPage() {
                 {users.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={6}
                       className="px-4 py-8 text-center text-ink-muted"
                     >
                       No users match this filter.
@@ -357,6 +359,9 @@ export function AdminUsersPage() {
                         >
                           {u.status === 'active' ? 'Active' : 'Suspended'}
                         </Chip>
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted whitespace-nowrap">
+                        {formatDateTime(u.created_at)}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2">
@@ -496,9 +501,7 @@ export function AdminUsersPage() {
                           <Chip tone={statusTone}>{statusLabel}</Chip>
                         </td>
                         <td className="px-4 py-3 text-ink-muted">
-                          {r.createdAt
-                            ? new Date(r.createdAt).toLocaleDateString()
-                            : '—'}
+                          {formatDateTime(r.createdAt)}
                         </td>
                         <td className="px-4 py-3">
                           {r.status === 'pending' && canEditUsers ? (

@@ -14,7 +14,7 @@ import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { isPastIsoDate } from '../../lib/dates'
+import { formatDateOnly, formatDateTime, isPastIsoDate } from '../../lib/dates'
 import { roleLabel, type UserRole } from '../../lib/roles'
 
 type Detail = {
@@ -421,7 +421,7 @@ export function AdminUserDetailPage() {
               <div>
                 <dt className="text-ink-muted">Joined</dt>
                 <dd className="font-medium text-ink">
-                  {new Date(data.user.created_at).toLocaleDateString()}
+                  {formatDateTime(data.user.created_at)}
                 </dd>
               </div>
             </dl>
@@ -506,7 +506,13 @@ export function AdminUserDetailPage() {
                           <div>
                             <dt className="text-ink-muted">Date of birth</dt>
                             <dd className="text-ink">
-                              {String(data.profile.date_of_birth ?? '—')}
+                              {formatDateOnly(
+                                data.profile.date_of_birth as
+                                  | string
+                                  | Date
+                                  | null
+                                  | undefined,
+                              )}
                             </dd>
                           </div>
                           <div>
