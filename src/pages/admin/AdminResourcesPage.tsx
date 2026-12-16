@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
@@ -9,7 +16,14 @@ import { Select } from '../../components/ui/Select'
 import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
-import { ApiError, api, apiUpload } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
+import {
+  PROFILE_IMAGE_ACCEPT,
+  previewUrlForFile,
+  revokePreviewUrl,
+  validateProfileImage,
+} from '../../lib/localFiles'
+import { uploadAdminImage } from '../../lib/media'
 
 type ResourceRow = {
   id: string
@@ -88,51 +102,42 @@ function TagPills({
 
 function ImagePicker({
   label,
-  category,
   value,
+  pendingPreview,
+  onPickFile,
   onChange,
+  onClear,
 }: {
   label: string
-  category: 'resources' | 'career_guides'
   value: string
+  pendingPreview: string | null
+  onPickFile: (file: File) => void
   onChange: (url: string) => void
+  onClear: () => void
 }) {
-  const [uploading, setUploading] = useState(false)
+  const preview = pendingPreview || value
 
-  async function onFile(file: File | null) {
+  function onFile(file: File | null) {
     if (!file) return
-    setUploading(true)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      fd.append('category', category)
-      const res = await apiUpload<{ key: string; url: string | null }>(
-        '/admin/media',
-        fd,
-      )
-      if (!res.url) throw new Error('Upload succeeded but no URL returned')
-      onChange(res.url)
-      toast.success('Image uploaded.')
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not upload image.',
-      )
-    } finally {
-      setUploading(false)
+    const problem = validateProfileImage(file)
+    if (problem) {
+      toast.error(problem)
+      return
     }
+    onPickFile(file)
   }
 
   return (
     <div className="space-y-2 rounded-lg border border-line bg-paper/50 p-3">
       <p className="text-sm font-semibold text-ink">{label}</p>
       <p className="text-xs text-ink-muted">
-        Optional. Upload a file or paste a public image URL. Preview updates
-        live.
+        Optional. Choose a file or paste a public image URL. The file uploads
+        when you save.
       </p>
       <div className="flex flex-wrap items-start gap-4">
         <div className="h-24 w-36 overflow-hidden rounded-md border border-dashed border-line bg-surface">
-          {value ? (
-            <img src={value} alt="" className="h-full w-full object-cover" />
+          {preview ? (
+            <img src={preview} alt="" className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full items-center justify-center text-xs text-ink-subtle">
               No preview
@@ -142,25 +147,24 @@ function ImagePicker({
         <div className="min-w-[14rem] flex-1 space-y-2">
           <input
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept={PROFILE_IMAGE_ACCEPT}
             className="block w-full text-sm text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent-subtle file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand"
-            disabled={uploading}
-            onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => onFile(e.target.files?.[0] ?? null)}
           />
           <Input
             label="Or image URL"
             type="url"
-            value={value}
+            value={pendingPreview ? '' : value}
             onChange={(e) => onChange(e.target.value)}
             placeholder="https://…"
-            helperText={uploading ? 'Uploading…' : 'Leave blank for no image.'}
+            helperText="Leave blank for no image."
           />
-          {value ? (
+          {preview ? (
             <Button
               type="button"
               variant="tertiary"
               className="!min-h-8 !px-2 !text-sm"
-              onClick={() => onChange('')}
+              onClick={onClear}
             >
               Clear image
             </Button>
@@ -183,12 +187,24 @@ export function AdminResourcesPage() {
   const [showCareerGuideForm, setShowCareerGuideForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [coverUrl, setCoverUrl] = useState('')
+  const [pendingCover, setPendingCover] = useState<File | null>(null)
+  const [pendingCoverPreview, setPendingCoverPreview] = useState<string | null>(
+    null,
+  )
   const [tagInput, setTagInput] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [resourcePublished, setResourcePublished] = useState(true)
   const [guidePhoto, setGuidePhoto] = useState('')
+  const [pendingGuidePhoto, setPendingGuidePhoto] = useState<File | null>(null)
+  const [pendingGuidePreview, setPendingGuidePreview] = useState<string | null>(
+    null,
+  )
   const [guidePublished, setGuidePublished] = useState(true)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
+  const pendingCoverPreviewRef = useRef<string | null>(null)
+  const pendingGuidePreviewRef = useRef<string | null>(null)
+  pendingCoverPreviewRef.current = pendingCoverPreview
+  pendingGuidePreviewRef.current = pendingGuidePreview
 
   const load = useCallback(async () => {
     try {
@@ -212,14 +228,46 @@ export function AdminResourcesPage() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    return () => {
+      revokePreviewUrl(pendingCoverPreviewRef.current)
+      revokePreviewUrl(pendingGuidePreviewRef.current)
+    }
+  }, [])
+
   const resourceFormTitle = useMemo(
     () => (editingResource ? 'Edit library item' : 'New library item'),
     [editingResource],
   )
 
+  function clearPendingCover() {
+    revokePreviewUrl(pendingCoverPreview)
+    setPendingCover(null)
+    setPendingCoverPreview(null)
+  }
+
+  function clearPendingGuidePhoto() {
+    revokePreviewUrl(pendingGuidePreview)
+    setPendingGuidePhoto(null)
+    setPendingGuidePreview(null)
+  }
+
+  function pickCover(file: File) {
+    clearPendingCover()
+    setPendingCover(file)
+    setPendingCoverPreview(previewUrlForFile(file))
+  }
+
+  function pickGuidePhoto(file: File) {
+    clearPendingGuidePhoto()
+    setPendingGuidePhoto(file)
+    setPendingGuidePreview(previewUrlForFile(file))
+  }
+
   function openCreateResource() {
     setEditingResource(null)
     setCoverUrl('')
+    clearPendingCover()
     setTags([])
     setTagInput('')
     setResourcePublished(true)
@@ -231,6 +279,7 @@ export function AdminResourcesPage() {
   function openEditResource(row: ResourceRow) {
     setEditingResource(row)
     setCoverUrl(row.coverUrl ?? row.coverRaw ?? '')
+    clearPendingCover()
     setTags(row.tags ?? [])
     setTagInput('')
     setResourcePublished(row.published)
@@ -242,6 +291,7 @@ export function AdminResourcesPage() {
   function openCreateCareerGuide() {
     setEditingCareerGuide(null)
     setGuidePhoto('')
+    clearPendingGuidePhoto()
     setGuidePublished(true)
     setShowCareerGuideForm(true)
     setShowResourceForm(false)
@@ -251,6 +301,7 @@ export function AdminResourcesPage() {
   function openEditCareerGuide(row: CareerGuideRow) {
     setEditingCareerGuide(row)
     setGuidePhoto(row.photoUrl ?? row.photoKey ?? '')
+    clearPendingGuidePhoto()
     setGuidePublished(row.published)
     setShowCareerGuideForm(true)
     setShowResourceForm(false)
@@ -263,9 +314,11 @@ export function AdminResourcesPage() {
     setEditingResource(null)
     setEditingCareerGuide(null)
     setCoverUrl('')
+    clearPendingCover()
     setTags([])
     setTagInput('')
     setGuidePhoto('')
+    clearPendingGuidePhoto()
   }
 
   function addTagFromInput() {
@@ -352,6 +405,12 @@ export function AdminResourcesPage() {
     const finalTags = Array.from(new Set([...tags, ...fromInput])).slice(0, 12)
     setSaving(true)
     try {
+      let nextCover = coverUrl.trim()
+      if (pendingCover) {
+        nextCover = await uploadAdminImage(pendingCover, 'resources')
+        setCoverUrl(nextCover)
+        clearPendingCover()
+      }
       const body = {
         title: String(fd.get('title') ?? '').trim(),
         description: String(fd.get('description') ?? '').trim(),
@@ -360,7 +419,7 @@ export function AdminResourcesPage() {
         category: String(fd.get('category') ?? '').trim(),
         access: String(fd.get('access') ?? 'free'),
         intro: String(fd.get('intro') ?? '').trim() || null,
-        coverUrl: coverUrl.trim() || null,
+        coverUrl: nextCover || null,
         tags: finalTags,
         published: fd.get('published') === 'on',
       }
@@ -397,11 +456,17 @@ export function AdminResourcesPage() {
     const fd = new FormData(e.currentTarget)
     setSaving(true)
     try {
+      let nextPhoto = guidePhoto.trim()
+      if (pendingGuidePhoto) {
+        nextPhoto = await uploadAdminImage(pendingGuidePhoto, 'career_guides')
+        setGuidePhoto(nextPhoto)
+        clearPendingGuidePhoto()
+      }
       const body = {
         title: String(fd.get('title') ?? '').trim(),
         field: String(fd.get('field') ?? '').trim(),
         description: String(fd.get('description') ?? '').trim(),
-        photoKey: guidePhoto.trim() || null,
+        photoKey: nextPhoto || null,
         linkUrl: String(fd.get('linkUrl') ?? '').trim() || null,
         published: fd.get('published') === 'on',
       }
@@ -731,9 +796,17 @@ export function AdminResourcesPage() {
           />
           <ImagePicker
             label="Cover image (optional)"
-            category="resources"
             value={coverUrl}
-            onChange={setCoverUrl}
+            pendingPreview={pendingCoverPreview}
+            onPickFile={pickCover}
+            onChange={(url) => {
+              clearPendingCover()
+              setCoverUrl(url)
+            }}
+            onClear={() => {
+              clearPendingCover()
+              setCoverUrl('')
+            }}
           />
           <Input
             name="intro"
@@ -826,9 +899,17 @@ export function AdminResourcesPage() {
           />
           <ImagePicker
             label="Industry image (optional)"
-            category="career_guides"
             value={guidePhoto}
-            onChange={setGuidePhoto}
+            pendingPreview={pendingGuidePreview}
+            onPickFile={pickGuidePhoto}
+            onChange={(url) => {
+              clearPendingGuidePhoto()
+              setGuidePhoto(url)
+            }}
+            onClear={() => {
+              clearPendingGuidePhoto()
+              setGuidePhoto('')
+            }}
           />
           <Input
             name="linkUrl"

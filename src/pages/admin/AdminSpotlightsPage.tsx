@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
@@ -9,7 +9,14 @@ import { Select } from '../../components/ui/Select'
 import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
 import { toast } from '../../components/ui/Toast'
-import { ApiError, api, apiUpload } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
+import {
+  PROFILE_IMAGE_ACCEPT,
+  previewUrlForFile,
+  revokePreviewUrl,
+  validateProfileImage,
+} from '../../lib/localFiles'
+import { uploadAdminImage } from '../../lib/media'
 
 type Spotlight = {
   id: string
@@ -49,8 +56,11 @@ export function AdminSpotlightsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
-  const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [pendingImage, setPendingImage] = useState<File | null>(null)
+  const [pendingPreview, setPendingPreview] = useState<string | null>(null)
+  const pendingPreviewRef = useRef<string | null>(null)
+  pendingPreviewRef.current = pendingPreview
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -70,9 +80,20 @@ export function AdminSpotlightsPage() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    return () => revokePreviewUrl(pendingPreviewRef.current)
+  }, [])
+
+  function clearPendingImage() {
+    revokePreviewUrl(pendingPreview)
+    setPendingImage(null)
+    setPendingPreview(null)
+  }
+
   function startCreate() {
     setEditingId(null)
     setForm(emptyForm)
+    clearPendingImage()
     setDrawerOpen(true)
   }
 
@@ -87,6 +108,7 @@ export function AdminSpotlightsPage() {
       sortOrder: row.sortOrder,
       audience: row.audience,
     })
+    clearPendingImage()
     setDrawerOpen(true)
   }
 
@@ -94,43 +116,39 @@ export function AdminSpotlightsPage() {
     setDrawerOpen(false)
     setEditingId(null)
     setForm(emptyForm)
+    clearPendingImage()
   }
 
-  async function onUpload(file: File | null) {
+  function onPickImage(file: File | null) {
     if (!file) return
-    setUploading(true)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      fd.append('category', 'spotlights')
-      const res = await apiUpload<{ key: string; url: string | null }>(
-        '/admin/media',
-        fd,
-      )
-      if (!res.url) throw new Error('No URL returned')
-      setForm((f) => ({ ...f, imageUrl: res.url! }))
-      toast.success('Image uploaded.')
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not upload image.',
-      )
-    } finally {
-      setUploading(false)
+    const problem = validateProfileImage(file)
+    if (problem) {
+      toast.error(problem)
+      return
     }
+    clearPendingImage()
+    setPendingImage(file)
+    setPendingPreview(previewUrlForFile(file))
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!form.title.trim() || !form.imageUrl.trim()) {
+    if (!form.title.trim() || (!form.imageUrl.trim() && !pendingImage)) {
       toast.error('Title and image are required.')
       return
     }
     setSaving(true)
     try {
+      let imageUrl = form.imageUrl.trim()
+      if (pendingImage) {
+        imageUrl = await uploadAdminImage(pendingImage, 'spotlights')
+        setForm((f) => ({ ...f, imageUrl }))
+        clearPendingImage()
+      }
       const payload = {
         title: form.title.trim(),
         description: form.description.trim(),
-        imageUrl: form.imageUrl.trim(),
+        imageUrl,
         linkUrl: form.linkUrl.trim() || null,
         active: form.active,
         sortOrder: Number(form.sortOrder) || 0,
@@ -265,7 +283,6 @@ export function AdminSpotlightsPage() {
               type="submit"
               form="admin-spotlight-form"
               loading={saving}
-              disabled={uploading}
             >
               {editingId ? 'Save changes' : 'Create spotlight'}
             </Button>
@@ -296,23 +313,23 @@ export function AdminSpotlightsPage() {
           <div className="space-y-2">
             <Input
               label="Image URL"
-              required
-              value={form.imageUrl}
-              onChange={(e) =>
+              required={!pendingImage}
+              value={pendingImage ? '' : form.imageUrl}
+              onChange={(e) => {
+                clearPendingImage()
                 setForm((f) => ({ ...f, imageUrl: e.target.value }))
-              }
-              helperText="Upload below or paste a URL."
+              }}
+              helperText="Choose a file below or paste a URL. The file uploads when you save."
             />
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept={PROFILE_IMAGE_ACCEPT}
               className="block w-full text-sm text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent-subtle file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand"
-              disabled={uploading}
-              onChange={(e) => void onUpload(e.target.files?.[0] ?? null)}
+              onChange={(e) => onPickImage(e.target.files?.[0] ?? null)}
             />
-            {form.imageUrl ? (
+            {pendingPreview || form.imageUrl ? (
               <img
-                src={form.imageUrl}
+                src={pendingPreview || form.imageUrl}
                 alt=""
                 className="mt-2 h-36 w-full rounded-lg border border-line object-cover"
               />
