@@ -323,6 +323,27 @@ export function AdminResourcesPage() {
     })
   }
 
+  function deleteCareerGuide(row: CareerGuideRow) {
+    ask({
+      title: `Delete “${row.title}”?`,
+      description: 'This removes the Career Guide card permanently.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await api(`/admin/career-guides/${row.id}`, { method: 'DELETE' })
+          toast.success('Career Guide item deleted.')
+          if (editingCareerGuide?.id === row.id) closeForms()
+          await load()
+        } catch (err) {
+          toast.error(
+            err instanceof ApiError ? err.message : 'Could not delete.',
+          )
+        }
+      },
+    })
+  }
+
   async function onSaveResource(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
@@ -607,6 +628,14 @@ export function AdminResourcesPage() {
                           onClick={() => toggleCareerGuide(guide)}
                         >
                           {guide.published ? 'Unpublish' : 'Publish'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="!min-h-9 !px-3 !text-sm text-danger"
+                          onClick={() => deleteCareerGuide(guide)}
+                        >
+                          Delete
                         </Button>
                       </div>
                     </td>
