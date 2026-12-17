@@ -31,6 +31,30 @@ function asOptions(options: unknown): string[] {
   return []
 }
 
+function editOptions(options: string[]): string[] {
+  if (options.length >= 2) return options
+  return [...options, ...Array.from({ length: 2 - options.length }, () => '')]
+}
+
+function cleanedOptions(options: string[]): string[] {
+  return options.map((option) => option.trim()).filter(Boolean)
+}
+
+function optionSaveError(questionText: string, options: string[]): string | null {
+  if (options.length < 2) {
+    return `“${questionText}” needs at least two options.`
+  }
+  const seen = new Set<string>()
+  for (const option of options) {
+    const key = option.toLowerCase()
+    if (seen.has(key)) {
+      return `“${questionText}” has a duplicate option.`
+    }
+    seen.add(key)
+  }
+  return null
+}
+
 export function AdminSurveyPage() {
   const [questions, setQuestions] = useState<SurveyQuestion[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -65,7 +89,7 @@ export function AdminSurveyPage() {
           version: q.version ?? 1,
           position: q.position ?? i + 1,
           text: q.text,
-          options: asOptions(q.options),
+          options: editOptions(asOptions(q.options)),
           active: q.active !== false,
           allowMultiple: Boolean(q.allowMultiple),
         })),
@@ -106,7 +130,7 @@ export function AdminSurveyPage() {
         {
           position: newIndex + 1,
           text: '',
-          options: ['Option A', 'Option B'],
+          options: ['', ''],
           active: true,
           allowMultiple: false,
           version: 1,
@@ -123,19 +147,58 @@ export function AdminSurveyPage() {
     )
   }
 
+  function updateOption(questionIndex: number, optionIndex: number, value: string) {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== questionIndex) return q
+        const options = q.options.slice()
+        options[optionIndex] = value
+        return { ...q, options }
+      }),
+    )
+  }
+
+  function addOption(questionIndex: number) {
+    setQuestions((prev) =>
+      prev.map((q, i) =>
+        i === questionIndex ? { ...q, options: [...q.options, ''] } : q,
+      ),
+    )
+  }
+
+  function removeOption(questionIndex: number, optionIndex: number) {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== questionIndex || q.options.length <= 2) return q
+        return {
+          ...q,
+          options: q.options.filter((_, idx) => idx !== optionIndex),
+        }
+      }),
+    )
+  }
+
   async function save() {
     const cleaned = questions
       .map((q, i) => ({
         ...q,
         position: i + 1,
         text: q.text.trim(),
-        options: q.options.map((o) => o.trim()).filter(Boolean),
+        options: cleanedOptions(q.options),
       }))
       .filter((q) => q.text.length > 0)
 
     if (cleaned.length === 0) {
       toast.error('Add at least one question with text.')
       return
+    }
+
+    for (const q of cleaned) {
+      const problem = optionSaveError(q.text, q.options)
+      if (problem) {
+        toast.error(problem)
+        return
+      }
     }
 
     setSaving(true)
@@ -311,19 +374,50 @@ export function AdminSurveyPage() {
                         autoFocus={isNew}
                       />
                     </div>
-                    <Input
-                      label="Options (comma-separated)"
-                      value={q.options.join(', ')}
-                      onChange={(e) =>
-                        updateQuestion(index, {
-                          options: e.target.value
-                            .split(',')
-                            .map((o) => o.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      helperText="Shown as choices on the public survey."
-                    />
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm font-semibold text-ink">Options</p>
+                        <p className="text-xs text-ink-muted">
+                          Each field is one choice. Commas are allowed, for
+                          example “Creating designs, stories, or presentations”.
+                        </p>
+                      </div>
+                      {q.options.map((opt, optionIndex) => (
+                        <div
+                          key={`${q.id ?? 'new'}-${index}-opt-${optionIndex}`}
+                          className="flex items-start gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <Input
+                              label={`Option ${optionIndex + 1}`}
+                              hideLabel
+                              value={opt}
+                              placeholder={`Option ${optionIndex + 1}`}
+                              onChange={(e) =>
+                                updateOption(index, optionIndex, e.target.value)
+                              }
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            className="!min-h-11 !px-2 !text-sm"
+                            disabled={q.options.length <= 2}
+                            onClick={() => removeOption(index, optionIndex)}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="!min-h-9 !px-3 !text-sm"
+                        onClick={() => addOption(index)}
+                      >
+                        Add option
+                      </Button>
+                    </div>
                     <Switch
                       checked={q.allowMultiple}
                       onChange={(checked) =>
@@ -359,8 +453,10 @@ export function AdminSurveyPage() {
                       </div>
                     </div>
                     <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink-muted">
-                      {q.options.map((opt) => (
-                        <li key={opt}>{opt}</li>
+                      {q.options.filter(Boolean).map((opt, optionIndex) => (
+                        <li key={`${q.id ?? q.position}-view-${optionIndex}`}>
+                          {opt}
+                        </li>
                       ))}
                     </ul>
                   </>
