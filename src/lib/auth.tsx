@@ -12,6 +12,7 @@ import { LoadingBlock } from '../components/ui/Spinner'
 import { APP_CONFIG } from '../config/app'
 import { ApiError, api } from './api'
 import { hasPermission } from './permissions'
+import { queryClient } from './queryClient'
 import { isStaffRole, roleHome, type UserRole } from './roles'
 import {
   clearAuthTokens,
@@ -173,6 +174,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     } finally {
       clearAuthTokens()
+      queryClient.clear()
       setUser(null)
     }
   }, [])

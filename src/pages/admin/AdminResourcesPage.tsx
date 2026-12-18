@@ -378,14 +378,15 @@ export function AdminResourcesPage() {
 
   function deleteResource(row: ResourceRow) {
     ask({
-      title: `Permanently delete “${row.title}”?`,
-      description: 'This removes the item from the Career Library permanently and cannot be undone.',
-      confirmLabel: 'Delete permanently',
+      title: `Delete “${row.title}”?`,
+      description: 'This removes the Library item permanently.',
+      confirmLabel: 'Delete',
       tone: 'danger',
       onConfirm: async () => {
         try {
           await api(`/admin/resources/${row.id}`, { method: 'DELETE' })
-          toast.success('Library item permanently deleted.')
+          toast.success('Library item deleted.')
+          if (editingResource?.id === row.id) closeForms()
           await load()
         } catch (err) {
           toast.error(

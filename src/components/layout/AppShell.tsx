@@ -1,9 +1,26 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom'
+import {
+  ArrowSquareOutIcon,
   BriefcaseIcon,
   BuildingsIcon,
   CaretDownIcon,
+  CaretLineLeftIcon,
+  CaretLineRightIcon,
   ChartBarIcon,
   CreditCardIcon,
   EnvelopeSimpleIcon,
@@ -11,120 +28,438 @@ import {
   GraduationCapIcon,
   ListIcon,
   ListChecksIcon,
+  MegaphoneIcon,
   ScrollIcon,
-  SparkleIcon,
   ShieldCheckIcon,
   SignOutIcon,
   SquaresFourIcon,
   StudentIcon,
   UserCircleIcon,
+  UsersThreeIcon,
   XIcon,
+  BooksIcon,
 } from '@phosphor-icons/react'
 import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
 import { NAV_PERMISSIONS } from '../../lib/permissions'
 import { roleLabel } from '../../lib/roles'
+import { uiActions, useUiStore } from '../../lib/uiStore'
 import { useConfirmDialog } from '../ui/ConfirmDialog'
 import { cn } from '../../lib/cn'
 
-type NavItem = {
+type Icon = typeof SquaresFourIcon
+
+type NavLeaf = {
+  kind: 'leaf'
   to: string
   label: string
   end?: boolean
-  icon: typeof SquaresFourIcon
-  section: 'main' | 'system'
+  icon: Icon
 }
 
-const NAV: NavItem[] = [
+type NavGroup = {
+  kind: 'group'
+  id: string
+  label: string
+  icon: Icon
+  children: NavLeaf[]
+}
+
+type NavEntry = NavLeaf | NavGroup
+
+type NavSectionDef = { title: string; entries: NavEntry[] }
+
+const leaf = (
+  to: string,
+  label: string,
+  icon: Icon,
+  end?: boolean,
+): NavLeaf => ({ kind: 'leaf', to, label, icon, end })
+
+const NAV: NavSectionDef[] = [
   {
-    to: '/',
-    label: 'Overview',
-    end: true,
-    icon: SquaresFourIcon,
-    section: 'main',
+    title: 'Main menu',
+    entries: [
+      leaf('/', 'Overview', SquaresFourIcon, true),
+      {
+        kind: 'group',
+        id: 'people',
+        label: 'People',
+        icon: UsersThreeIcon,
+        children: [
+          leaf('/users', 'Users & students', StudentIcon),
+          leaf('/companies', 'Companies', BuildingsIcon),
+        ],
+      },
+      {
+        kind: 'group',
+        id: 'marketplace',
+        label: 'Projects & billing',
+        icon: BriefcaseIcon,
+        children: [
+          leaf('/projects', 'Projects', BriefcaseIcon),
+          leaf('/subscriptions', 'Subscriptions', CreditCardIcon),
+        ],
+      },
+      {
+        kind: 'group',
+        id: 'career',
+        label: 'Career & content',
+        icon: GraduationCapIcon,
+        children: [
+          leaf('/career', 'Career profiles', ChartBarIcon),
+          leaf('/resources', 'Library & guides', BooksIcon),
+          leaf('/spotlights', 'Spotlights', MegaphoneIcon),
+          leaf('/survey', 'Survey', ListChecksIcon),
+        ],
+      },
+      leaf('/leads', 'Coaching & leads', EnvelopeSimpleIcon),
+    ],
   },
   {
-    to: '/users',
-    label: 'Users & students',
-    icon: StudentIcon,
-    section: 'main',
-  },
-  {
-    to: '/companies',
-    label: 'Companies',
-    icon: BuildingsIcon,
-    section: 'main',
-  },
-  {
-    to: '/projects',
-    label: 'Projects',
-    icon: BriefcaseIcon,
-    section: 'main',
-  },
-  {
-    to: '/subscriptions',
-    label: 'Subscriptions',
-    icon: CreditCardIcon,
-    section: 'main',
-  },
-  {
-    to: '/career',
-    label: 'Career profiles',
-    icon: ChartBarIcon,
-    section: 'main',
-  },
-  {
-    to: '/resources',
-    label: 'Career content',
-    icon: GraduationCapIcon,
-    section: 'main',
-  },
-  {
-    to: '/spotlights',
-    label: 'Spotlights',
-    icon: SparkleIcon,
-    section: 'main',
-  },
-  {
-    to: '/leads',
-    label: 'Coaching & leads',
-    icon: EnvelopeSimpleIcon,
-    section: 'main',
-  },
-  {
-    to: '/survey',
-    label: 'Survey',
-    icon: ListChecksIcon,
-    section: 'main',
-  },
-  {
-    to: '/staff',
-    label: 'Staff & privileges',
-    icon: ShieldCheckIcon,
-    section: 'system',
-  },
-  {
-    to: '/audit',
-    label: 'Audit & reports',
-    icon: ScrollIcon,
-    section: 'system',
-  },
-  {
-    to: '/profile',
-    label: 'My profile',
-    icon: UserCircleIcon,
-    section: 'system',
+    title: 'System',
+    entries: [
+      {
+        kind: 'group',
+        id: 'administration',
+        label: 'Administration',
+        icon: ShieldCheckIcon,
+        children: [
+          leaf('/staff', 'Staff & privileges', ShieldCheckIcon),
+          leaf('/audit', 'Audit & reports', ScrollIcon),
+          leaf('/settings', 'Settings', GearSixIcon),
+        ],
+      },
+      leaf('/profile', 'My profile', UserCircleIcon),
+    ],
   },
 ]
 
+function isLeafActive(item: NavLeaf, pathname: string) {
+  if (item.end || item.to === '/') return pathname === item.to
+  return pathname === item.to || pathname.startsWith(`${item.to}/`)
+}
+
+function filterNav(can: (perms: string[]) => boolean): NavSectionDef[] {
+  const allowed = (item: NavLeaf) => {
+    const needed = NAV_PERMISSIONS[item.to]
+    return !needed || needed.length === 0 || can(needed)
+  }
+  return NAV.map((section) => ({
+    ...section,
+    entries: section.entries.flatMap<NavEntry>((entry) => {
+      if (entry.kind === 'leaf') return allowed(entry) ? [entry] : []
+      const children = entry.children.filter(allowed)
+      if (children.length === 0) return []
+      return [{ ...entry, children }]
+    }),
+  })).filter((section) => section.entries.length > 0)
+}
+
+function findActive(sections: NavSectionDef[], pathname: string) {
+  for (const section of sections) {
+    for (const entry of section.entries) {
+      if (entry.kind === 'leaf') {
+        if (isLeafActive(entry, pathname)) return { group: null, item: entry }
+      } else {
+        const item = entry.children.find((c) => isLeafActive(c, pathname))
+        if (item) return { group: entry, item }
+      }
+    }
+  }
+  return null
+}
+
+const linkBase =
+  'flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors'
+const linkIdle = 'text-ink-muted hover:bg-paper hover:text-ink'
+const linkActive = 'bg-accent-subtle text-brand'
+
+function NavLeafLink({
+  item,
+  collapsed,
+  nested,
+  onNavigate,
+}: {
+  item: NavLeaf
+  collapsed: boolean
+  nested?: boolean
+  onNavigate: () => void
+}) {
+  const Icon = item.icon
+  return (
+    <NavLink
+      to={item.to}
+      end={item.end}
+      title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          linkBase,
+          collapsed && 'justify-center px-0',
+          nested && !collapsed && 'min-h-9 pl-11 font-medium',
+          isActive ? linkActive : linkIdle,
+        )
+      }
+    >
+      {nested && !collapsed ? null : (
+        <Icon className="h-5 w-5 shrink-0" weight="duotone" />
+      )}
+      {collapsed ? null : <span className="truncate">{item.label}</span>}
+    </NavLink>
+  )
+}
+
+function NavGroupItem({
+  group,
+  pathname,
+  onNavigate,
+}: {
+  group: NavGroup
+  pathname: string
+  onNavigate: () => void
+}) {
+  const open = useUiStore((s) => s.openGroups[group.id] ?? false)
+  const panelId = useId()
+  const Icon = group.icon
+  const containsActive = group.children.some((c) => isLeafActive(c, pathname))
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => uiActions.setGroupOpen(group.id, !open)}
+        className={cn(
+          linkBase,
+          'w-full text-left',
+          containsActive && !open ? 'text-brand' : linkIdle,
+        )}
+      >
+        <Icon className="h-5 w-5 shrink-0" weight="duotone" />
+        <span className="flex-1 truncate">{group.label}</span>
+        <CaretDownIcon
+          className={cn(
+            'h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform',
+            open ? 'rotate-0' : '-rotate-90',
+          )}
+          weight="bold"
+        />
+      </button>
+      <div
+        id={panelId}
+        inert={!open}
+        className={cn(
+          'grid transition-[grid-template-rows] duration-200 ease-out',
+          open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+        )}
+      >
+        <ul className="relative mt-0.5 space-y-0.5 overflow-hidden before:absolute before:bottom-1 before:left-[1.4rem] before:top-1 before:w-px before:bg-line">
+          {group.children.map((child) => (
+            <li key={child.to}>
+              <NavLeafLink
+                item={child}
+                collapsed={false}
+                nested
+                onNavigate={onNavigate}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </li>
+  )
+}
+
+function SideNav({
+  sections,
+  collapsed,
+  pathname,
+  onNavigate,
+  onLogout,
+}: {
+  sections: NavSectionDef[]
+  collapsed: boolean
+  pathname: string
+  onNavigate: () => void
+  onLogout: () => void
+}) {
+  return (
+    <nav
+      aria-label="Admin"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 scrollbar-thin"
+    >
+      {sections.map((section, index) => (
+        <div key={section.title} className="mb-5">
+          {collapsed ? (
+            index > 0 ? (
+              <div className="mx-2 mb-3 border-t border-line" />
+            ) : null
+          ) : (
+            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+              {section.title}
+            </p>
+          )}
+          <ul className="space-y-1">
+            {section.entries.map((entry) => {
+              if (entry.kind === 'leaf') {
+                return (
+                  <li key={entry.to}>
+                    <NavLeafLink
+                      item={entry}
+                      collapsed={collapsed}
+                      onNavigate={onNavigate}
+                    />
+                  </li>
+                )
+              }
+              if (collapsed) {
+                return entry.children.map((child) => (
+                  <li key={child.to}>
+                    <NavLeafLink
+                      item={child}
+                      collapsed
+                      onNavigate={onNavigate}
+                    />
+                  </li>
+                ))
+              }
+              return (
+                <NavGroupItem
+                  key={entry.id}
+                  group={entry}
+                  pathname={pathname}
+                  onNavigate={onNavigate}
+                />
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+
+      <div className="mt-auto space-y-1 border-t border-line pt-4">
+        <a
+          href={APP_CONFIG.mainAppUrl}
+          title={collapsed ? 'Open main app' : undefined}
+          aria-label={collapsed ? 'Open main app' : undefined}
+          className={cn(linkBase, linkIdle, collapsed && 'justify-center px-0')}
+        >
+          <ArrowSquareOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
+          {collapsed ? null : 'Open main app'}
+        </a>
+        <button
+          type="button"
+          onClick={onLogout}
+          title={collapsed ? 'Log out' : undefined}
+          aria-label={collapsed ? 'Log out' : undefined}
+          className={cn(
+            linkBase,
+            'w-full text-danger hover:bg-danger-subtle',
+            collapsed && 'justify-center px-0',
+          )}
+        >
+          <SignOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
+          {collapsed ? null : 'Log out'}
+        </button>
+      </div>
+    </nav>
+  )
+}
+
+function Brand({ collapsed, role }: { collapsed: boolean; role: string }) {
+  return (
+    <div
+      className={cn(
+        'flex h-16 shrink-0 items-center gap-3 border-b border-line',
+        collapsed ? 'justify-center px-2' : 'px-4',
+      )}
+    >
+      <img
+        src={APP_CONFIG.logoMark}
+        alt=""
+        className="h-9 w-9 shrink-0 rounded-lg object-cover"
+      />
+      {collapsed ? null : (
+        <>
+          <div className="min-w-0">
+            <p className="truncate font-display text-sm font-semibold text-brand">
+              {APP_CONFIG.shortName}
+            </p>
+            <p className="truncate text-xs text-ink-muted">
+              Platform administration
+            </p>
+          </div>
+          <span className="ml-auto shrink-0 rounded-md bg-teal-subtle px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
+            {role}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+const ShellContext = createContext(false)
+
+/**
+ * Pages still wrap themselves in `AppShell`; inside the persistent
+ * `AdminLayout` it renders children only so the shell is never mounted twice.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
+  const insideLayout = useContext(ShellContext)
+  if (insideLayout) return <>{children}</>
+  return <ShellFrame>{children}</ShellFrame>
+}
+
+export function AdminLayout() {
+  return (
+    <ShellFrame>
+      <ShellContext.Provider value={true}>
+        <Outlet />
+      </ShellContext.Provider>
+    </ShellFrame>
+  )
+}
+
+function ShellFrame({ children }: { children: ReactNode }) {
   const { user, logout, can } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { ask, dialog: confirmDialog } = useConfirmDialog()
+  const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const accountRef = useRef<HTMLDivElement>(null)
   const accountMenuId = useId()
+
+  const sections = user ? filterNav(can) : []
+  const active = findActive(sections, pathname)
+  const activeGroupId = active?.group?.id
+
+  useEffect(() => {
+    if (activeGroupId) uiActions.setGroupOpen(activeGroupId, true)
+  }, [activeGroupId])
+
+  useEffect(() => {
+    setMobileOpen(false)
+    setAccountOpen(false)
+    window.scrollTo({ top: 0 })
+  }, [pathname])
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMobileOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [mobileOpen])
 
   useEffect(() => {
     if (!accountOpen) return
@@ -149,14 +484,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!user) return <>{children}</>
 
-  const nav = NAV.filter((item) => {
-    const needed = NAV_PERMISSIONS[item.to]
-    if (!needed || needed.length === 0) return true
-    return can(needed)
-  })
-  const mainNav = nav.filter((i) => i.section === 'main')
-  const systemNav = nav.filter((i) => i.section === 'system')
-
   function requestLogout() {
     setAccountOpen(false)
     setMobileOpen(false)
@@ -172,124 +499,65 @@ export function AppShell({ children }: { children: ReactNode }) {
     })
   }
 
-  function NavSection({
-    title,
-    items,
-  }: {
-    title: string
-    items: NavItem[]
-  }) {
-    if (items.length === 0) return null
-    return (
-      <div className="mb-6">
-        <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
-          {title}
-        </p>
-        <ul className="space-y-1">
-          {items.map((item) => {
-            const Icon = item.icon
-            return (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  end={item.end}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors',
-                      isActive
-                        ? 'bg-accent-subtle text-brand'
-                        : 'text-ink-muted hover:bg-paper hover:text-ink',
-                    )
-                  }
-                >
-                  <Icon className="h-5 w-5 shrink-0" weight="duotone" />
-                  {item.label}
-                </NavLink>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-    )
-  }
-
-  const sidebar = (
-    <>
-      <div className="flex items-center gap-3 border-b border-line px-4 py-4">
-        <img
-          src={APP_CONFIG.logoMark}
-          alt=""
-          className="h-9 w-9 rounded-lg object-cover"
-        />
-        <div className="min-w-0">
-          <p className="truncate font-display text-sm font-semibold text-brand">
-            {APP_CONFIG.shortName}
-          </p>
-          <p className="truncate text-xs text-ink-muted">
-            Platform administration
-          </p>
-        </div>
-        <span className="ml-auto shrink-0 rounded-md bg-teal-subtle px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
-          {roleLabel(user.role)}
-        </span>
-      </div>
-
-      <nav
-        aria-label="Admin"
-        className="flex flex-1 flex-col overflow-y-auto px-3 py-4"
-      >
-        <NavSection title="Main menu" items={mainNav} />
-        <NavSection title="System" items={systemNav} />
-        <div className="mt-auto border-t border-line pt-4">
-          <a
-            href={APP_CONFIG.mainAppUrl}
-            className="mb-2 flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold text-ink-muted hover:bg-paper hover:text-ink"
-          >
-            <BriefcaseIcon className="h-5 w-5" weight="duotone" />
-            Open main app
-          </a>
-          <button
-            type="button"
-            onClick={requestLogout}
-            className="flex w-full min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold text-danger hover:bg-danger-subtle"
-          >
-            <SignOutIcon className="h-5 w-5" weight="duotone" />
-            Log out
-          </button>
-        </div>
-      </nav>
-    </>
-  )
+  const closeMobile = () => setMobileOpen(false)
+  const role = roleLabel(user.role)
 
   return (
-    <div className="relative flex min-h-dvh bg-paper">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top_left,_rgba(98,38,176,0.07),_transparent_55%)]"
-      />
-
-      {/* Desktop sidebar */}
-      <aside className="relative z-20 hidden w-64 shrink-0 flex-col border-r border-line bg-surface md:flex">
-        {sidebar}
+    <div className="flex min-h-dvh bg-paper">
+      {/* Desktop sidebar: pinned to the viewport with its own scroll area. */}
+      <aside
+        className={cn(
+          'sticky top-0 z-20 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 md:flex',
+          collapsed ? 'w-[4.5rem]' : 'w-64',
+        )}
+      >
+        <Brand collapsed={collapsed} role={role} />
+        <SideNav
+          sections={sections}
+          collapsed={collapsed}
+          pathname={pathname}
+          onNavigate={closeMobile}
+          onLogout={requestLogout}
+        />
       </aside>
 
       {/* Mobile drawer */}
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-50 md:hidden">
-          <button
-            type="button"
-            aria-label="Close menu"
-            className="absolute inset-0 bg-ink/40"
-            onClick={() => setMobileOpen(false)}
+      <div
+        className={cn(
+          'fixed inset-0 z-50 md:hidden',
+          mobileOpen ? 'pointer-events-auto' : 'pointer-events-none',
+        )}
+        aria-hidden={!mobileOpen}
+      >
+        <button
+          type="button"
+          aria-label="Close menu"
+          tabIndex={mobileOpen ? 0 : -1}
+          className={cn(
+            'absolute inset-0 bg-ink/40 transition-opacity duration-200',
+            mobileOpen ? 'opacity-100' : 'opacity-0',
+          )}
+          onClick={closeMobile}
+        />
+        <aside
+          className={cn(
+            'relative z-10 flex h-full w-[min(18rem,88vw)] flex-col bg-surface shadow-lg transition-transform duration-200 ease-out',
+            mobileOpen ? 'translate-x-0' : '-translate-x-full',
+          )}
+          inert={!mobileOpen}
+        >
+          <Brand collapsed={false} role={role} />
+          <SideNav
+            sections={sections}
+            collapsed={false}
+            pathname={pathname}
+            onNavigate={closeMobile}
+            onLogout={requestLogout}
           />
-          <aside className="relative z-10 flex h-full w-[min(18rem,88vw)] flex-col bg-surface shadow-lg">
-            {sidebar}
-          </aside>
-        </div>
-      ) : null}
+        </aside>
+      </div>
 
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
           <div className="flex h-14 items-center gap-3 px-4 sm:h-16 sm:px-6">
             <button
@@ -305,12 +573,25 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <ListIcon className="h-5 w-5" weight="bold" />
               )}
             </button>
-            <div className="min-w-0 flex-1 md:ml-0">
-              <p className="truncate text-sm font-semibold text-ink">
-                {APP_CONFIG.consoleName}
-              </p>
+            <button
+              type="button"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-paper hover:text-ink md:inline-flex"
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={uiActions.toggleSidebar}
+            >
+              {collapsed ? (
+                <CaretLineRightIcon className="h-5 w-5" weight="bold" />
+              ) : (
+                <CaretLineLeftIcon className="h-5 w-5" weight="bold" />
+              )}
+            </button>
+            <div className="min-w-0 flex-1">
               <p className="truncate text-xs text-ink-muted">
-                Welcome back, {user.username}
+                {active?.group ? active.group.label : APP_CONFIG.consoleName}
+              </p>
+              <p className="truncate text-sm font-semibold text-ink">
+                {active?.item.label ?? `Welcome back, ${user.username}`}
               </p>
             </div>
             <div className="relative ml-auto shrink-0" ref={accountRef}>

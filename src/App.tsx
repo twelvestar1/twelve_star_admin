@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AdminLayout } from './components/layout/AppShell'
 import { RequireStaff } from './lib/auth'
 import { AdminCareerPage } from './pages/admin/AdminCareerPage'
 import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
@@ -25,141 +26,30 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/verify-otp" element={<VerifyOtpPage />} />
         <Route
-          path="/"
           element={
             <RequireStaff>
-              <AdminOverviewPage />
+              <AdminLayout />
             </RequireStaff>
           }
-        />
-        <Route
-          path="/users"
-          element={
-            <RequireStaff>
-              <AdminUsersPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/users/:id"
-          element={
-            <RequireStaff>
-              <AdminUserDetailPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/companies"
-          element={
-            <RequireStaff>
-              <AdminCompaniesPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/companies/:id"
-          element={
-            <RequireStaff>
-              <AdminUserDetailPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <RequireStaff>
-              <AdminProfilePage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            <RequireStaff>
-              <AdminSettingsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/settings/:section"
-          element={
-            <RequireStaff>
-              <AdminSettingsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/survey"
-          element={
-            <RequireStaff>
-              <AdminSurveyPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/career"
-          element={
-            <RequireStaff>
-              <AdminCareerPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/resources"
-          element={
-            <RequireStaff>
-              <AdminResourcesPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/spotlights"
-          element={
-            <RequireStaff>
-              <AdminSpotlightsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/projects"
-          element={
-            <RequireStaff>
-              <AdminProjectsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/subscriptions"
-          element={
-            <RequireStaff>
-              <AdminSubscriptionsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/leads"
-          element={
-            <RequireStaff>
-              <AdminLeadsPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/staff"
-          element={
-            <RequireStaff>
-              <AdminStaffPage />
-            </RequireStaff>
-          }
-        />
-        <Route
-          path="/audit"
-          element={
-            <RequireStaff>
-              <AdminAuditPage />
-            </RequireStaff>
-          }
-        />
+        >
+          <Route index element={<AdminOverviewPage />} />
+          <Route path="/users" element={<AdminUsersPage />} />
+          <Route path="/users/:id" element={<AdminUserDetailPage />} />
+          <Route path="/companies" element={<AdminCompaniesPage />} />
+          <Route path="/companies/:id" element={<AdminUserDetailPage />} />
+          <Route path="/projects" element={<AdminProjectsPage />} />
+          <Route path="/subscriptions" element={<AdminSubscriptionsPage />} />
+          <Route path="/career" element={<AdminCareerPage />} />
+          <Route path="/resources" element={<AdminResourcesPage />} />
+          <Route path="/spotlights" element={<AdminSpotlightsPage />} />
+          <Route path="/survey" element={<AdminSurveyPage />} />
+          <Route path="/leads" element={<AdminLeadsPage />} />
+          <Route path="/staff" element={<AdminStaffPage />} />
+          <Route path="/audit" element={<AdminAuditPage />} />
+          <Route path="/profile" element={<AdminProfilePage />} />
+          <Route path="/settings" element={<AdminSettingsPage />} />
+          <Route path="/settings/:section" element={<AdminSettingsPage />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

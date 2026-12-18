@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   BuildingsIcon,
@@ -12,6 +12,7 @@ import { Chip } from '../../components/ui/Chip'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
+import { queryKeys } from '../../lib/queryClient'
 
 type OverviewResponse = {
   stats: {
@@ -84,24 +85,16 @@ function formatAction(action: string) {
 
 export function AdminOverviewPage() {
   const { user } = useAuth()
-  const [data, setData] = useState<OverviewResponse | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    try {
-      const res = await api<OverviewResponse>('/admin/overview')
-      setData(res)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load overview.',
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const overview = useQuery({
+    queryKey: queryKeys.overview,
+    queryFn: () => api<OverviewResponse>('/admin/overview'),
+  })
+  const data = overview.data ?? null
+  const error = overview.error
+    ? overview.error instanceof ApiError
+      ? overview.error.message
+      : 'Could not load overview.'
+    : null
 
   return (
     <AppShell>
