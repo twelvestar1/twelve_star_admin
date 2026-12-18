@@ -376,6 +376,26 @@ export function AdminResourcesPage() {
     })
   }
 
+  function deleteResource(row: ResourceRow) {
+    ask({
+      title: `Permanently delete “${row.title}”?`,
+      description: 'This removes the item from the Career Library permanently and cannot be undone.',
+      confirmLabel: 'Delete permanently',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await api(`/admin/resources/${row.id}`, { method: 'DELETE' })
+          toast.success('Library item permanently deleted.')
+          await load()
+        } catch (err) {
+          toast.error(
+            err instanceof ApiError ? err.message : 'Could not delete.',
+          )
+        }
+      },
+    })
+  }
+
   function deleteCareerGuide(row: CareerGuideRow) {
     ask({
       title: `Delete “${row.title}”?`,
@@ -595,6 +615,14 @@ export function AdminResourcesPage() {
                           onClick={() => toggleResource(r)}
                         >
                           {r.published ? 'Unpublish' : 'Publish'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          className="!min-h-9 !px-2 !text-sm text-danger"
+                          onClick={() => deleteResource(r)}
+                        >
+                          Delete
                         </Button>
                       </div>
                     </td>
