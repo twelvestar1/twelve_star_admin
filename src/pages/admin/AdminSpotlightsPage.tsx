@@ -219,51 +219,86 @@ export function AdminSpotlightsPage() {
             None yet — create one to appear on the student home.
           </p>
         ) : (
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            {rows.map((row) => (
-              <li
-                key={row.id}
-                className="flex gap-3 rounded-xl border border-line bg-surface p-3"
-              >
-                <img
-                  src={row.imageUrl}
-                  alt=""
-                  className="h-20 w-24 shrink-0 rounded-md object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate font-semibold text-ink">
-                      {row.title}
-                    </p>
-                    <Chip tone={row.active ? 'success' : 'neutral'}>
-                      {row.active ? 'Active' : 'Off'}
-                    </Chip>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-sm text-ink-muted">
-                    {row.description || 'No description'}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      className="!min-h-8 !px-0 !text-sm"
-                      onClick={() => startEdit(row)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      className="!min-h-8 !px-0 !text-sm text-danger"
-                      onClick={() => requestDelete(row)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
+            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-line bg-paper/60 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  <th className="px-4 py-3">Spotlight</th>
+                  <th className="px-4 py-3">Audience</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Order</th>
+                  <th className="px-4 py-3">Link</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="transition-colors hover:bg-paper/40"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={row.imageUrl}
+                          alt=""
+                          className="h-12 w-10 shrink-0 rounded-md border border-line object-cover"
+                        />
+                        <div className="min-w-0 max-w-xs">
+                          <p className="truncate font-semibold text-ink">
+                            {row.title}
+                          </p>
+                          <p className="line-clamp-1 text-xs text-ink-muted">
+                            {row.description || 'No description'}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 capitalize text-ink-muted">
+                      {row.audience}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Chip tone={row.active ? 'success' : 'neutral'}>
+                        {row.active ? 'Active' : 'Off'}
+                      </Chip>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums text-ink-muted">
+                      {row.sortOrder}
+                    </td>
+                    <td className="px-4 py-3">
+                      {row.linkUrl ? (
+                        <span className="block max-w-[160px] truncate text-xs text-brand">
+                          {row.linkUrl}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-ink-subtle">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-3">
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          className="!min-h-8 !px-0 !text-sm"
+                          onClick={() => startEdit(row)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          className="!min-h-8 !px-0 !text-sm text-danger"
+                          onClick={() => requestDelete(row)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
