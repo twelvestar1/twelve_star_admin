@@ -112,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({
           emailOrUsername: body.usernameOrEmail,
           password: body.password,
+          portal: 'admin',
         }),
       })
       if (isOtpChallenge(result)) return result
