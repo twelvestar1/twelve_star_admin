@@ -27,6 +27,7 @@ import { Textarea } from '../../components/ui/Textarea'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 import { usePaginatedList } from '../../lib/usePaginatedList'
+import { accountPath } from './accountShared'
 
 // ——— Types ———
 
@@ -137,7 +138,7 @@ const entitlementColumns: Column<Entitlement>[] = [
     cell: (e) => (
       <CellStack
         primary={
-          <Link to={`/users/${e.userId}`} className="hover:underline">
+          <Link to={accountPath(e.role, e.userId)} className="hover:underline">
             @{e.username}
           </Link>
         }
@@ -219,7 +220,7 @@ function EntitlementsTab({ flow }: { flow: 'student' | 'company' }) {
           {
             label: 'View account',
             icon: <EyeIcon weight="bold" />,
-            to: `/users/${e.userId}`,
+            to: accountPath(e.role, e.userId),
           },
           {
             label: 'Copy Stripe ID',

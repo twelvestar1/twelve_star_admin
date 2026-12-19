@@ -141,7 +141,7 @@ export function AdminCareerPage() {
       cell: (p) => (
         <CellStack
           primary={
-            <Link to={`/users/${p.userId}`} className="hover:underline">
+            <Link to={`/students/${p.userId}`} className="hover:underline">
               {p.displayName || `@${p.username}`}
             </Link>
           }
@@ -218,7 +218,7 @@ export function AdminCareerPage() {
           {
             label: 'View student',
             icon: <EyeIcon weight="bold" />,
-            to: `/users/${p.userId}`,
+            to: `/students/${p.userId}`,
           },
           {
             label: 'Open public page',

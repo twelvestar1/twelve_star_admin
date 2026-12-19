@@ -23,7 +23,6 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
 import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
-import { Tabs, useUrlTab } from '../../components/ui/Tabs'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
 import { usePaginatedList } from '../../lib/usePaginatedList'
@@ -194,8 +193,6 @@ const PUBLISHED_OPTIONS = [
   { value: 'false', label: 'Draft' },
 ]
 
-const TABS = ['library', 'career-guide'] as const
-
 function Thumb({
   src,
   fallback,
@@ -220,9 +217,12 @@ function Thumb({
   )
 }
 
-export function AdminResourcesPage() {
+export function AdminResourcesPage({
+  section: tab,
+}: {
+  section: 'library' | 'career-guide'
+}) {
   const queryClient = useQueryClient()
-  const [tab, setTab] = useUrlTab(TABS, 'library')
   const resources = usePaginatedList<ResourceRow>({
     queryKey: ['admin', 'resources'],
     endpoint: '/admin/resources',
@@ -687,31 +687,17 @@ export function AdminResourcesPage() {
 
   return (
     <>
-      <PageHeader
-        title="Library & resources"
-        description="Upload free or premium videos and documents, and curate the Career Guide industry cards students browse."
-      />
-
-      <Tabs
-        label="Content type"
-        active={tab}
-        onChange={(next) => {
-          closeForms()
-          setTab(next)
-        }}
-        items={[
-          {
-            key: 'library',
-            label: 'Library & resources',
-            count: tab === 'library' ? resources.pagination.total : null,
-          },
-          {
-            key: 'career-guide',
-            label: 'Career Guide',
-            count: tab === 'career-guide' ? guides.pagination.total : null,
-          },
-        ]}
-      />
+      {tab === 'library' ? (
+        <PageHeader
+          title="Library & resources"
+          description="Upload free or premium videos and documents for students and parents."
+        />
+      ) : (
+        <PageHeader
+          title="Career Guide"
+          description="Curate the industry cards students browse in the Career Guide."
+        />
+      )}
 
       {tab === 'library' ? (
         <DataTable

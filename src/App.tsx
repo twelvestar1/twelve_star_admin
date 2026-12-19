@@ -3,6 +3,9 @@ import { AdminLayout } from './components/layout/AppShell'
 import { RequireStaff } from './lib/auth'
 import { AdminCareerPage } from './pages/admin/AdminCareerPage'
 import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage'
+import { AdminGuardianRequestsPage } from './pages/admin/AdminGuardianRequestsPage'
+import { AdminParentsPage } from './pages/admin/AdminParentsPage'
+import { AdminStudentsPage } from './pages/admin/AdminStudentsPage'
 import { AdminLeadsPage } from './pages/admin/AdminLeadsPage'
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
 import { AdminProjectsPage } from './pages/admin/AdminProjectsPage'
@@ -33,6 +36,11 @@ function App() {
           }
         >
           <Route index element={<AdminOverviewPage />} />
+          <Route path="/students" element={<AdminStudentsPage />} />
+          <Route path="/students/:id" element={<AdminUserDetailPage />} />
+          <Route path="/parents" element={<AdminParentsPage />} />
+          <Route path="/parents/:id" element={<AdminUserDetailPage />} />
+          <Route path="/guardian-requests" element={<AdminGuardianRequestsPage />} />
           <Route path="/users" element={<AdminUsersPage />} />
           <Route path="/users/:id" element={<AdminUserDetailPage />} />
           <Route path="/companies" element={<AdminCompaniesPage />} />
@@ -40,7 +48,14 @@ function App() {
           <Route path="/projects" element={<AdminProjectsPage />} />
           <Route path="/subscriptions" element={<AdminSubscriptionsPage />} />
           <Route path="/career" element={<AdminCareerPage />} />
-          <Route path="/resources" element={<AdminResourcesPage />} />
+          <Route
+            path="/resources"
+            element={<AdminResourcesPage key="library" section="library" />}
+          />
+          <Route
+            path="/career-guide"
+            element={<AdminResourcesPage key="career-guide" section="career-guide" />}
+          />
           <Route path="/spotlights" element={<AdminSpotlightsPage />} />
           <Route path="/survey" element={<AdminSurveyPage />} />
           <Route path="/leads" element={<AdminLeadsPage />} />

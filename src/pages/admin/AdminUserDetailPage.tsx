@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PlusIcon } from '@phosphor-icons/react'
 import { AppShell } from '../../components/layout/AppShell'
@@ -16,6 +22,7 @@ import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { formatDateOnly, formatDateTime, isPastIsoDate } from '../../lib/dates'
 import { roleLabel, type UserRole } from '../../lib/roles'
+import { ageFromDob, linkStatusChip } from './accountShared'
 
 type Detail = {
   user: {
@@ -29,8 +36,360 @@ type Detail = {
     emailRedacted?: boolean
   }
   profile: Record<string, unknown> | null
+  student?: StudentExtras | null
   pictureUrl: string | null
   access: { viewFull: boolean; domain: string }
+}
+
+type StudentExtras = {
+  parents: Array<{
+    id: string
+    username: string
+    displayName: string | null
+    email?: string
+    status: string
+    confirmedAt: string | null
+    linkedAt: string
+  }>
+  invitations: Array<{
+    id: string
+    parentEmail: string
+    sentAt: string
+    expiresAt: string
+    status: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'expired'
+  }>
+  premium: {
+    active: boolean
+    planCode: string | null
+    planName: string | null
+    status: string | null
+    currentPeriodEnd: string | null
+  }
+  survey: {
+    submittedAt: string
+    region: string | null
+    schoolClass: string | null
+    otherCountry: string | null
+    answers: Array<{ question: string; answer: string[] }>
+    suggestions: Array<{
+      projectId: string
+      title: string
+      field: string | null
+    }>
+  } | null
+}
+
+const REGION_LABELS: Record<string, string> = {
+  NG: 'Nigeria',
+  US: 'United States',
+  CA: 'Canada',
+  'GB-ENG': 'United Kingdom (England)',
+  OTHER: 'Other',
+}
+
+function Field({
+  label,
+  children,
+  wide,
+}: {
+  label: string
+  children: ReactNode
+  wide?: boolean
+}) {
+  return (
+    <div className={wide ? 'sm:col-span-2' : undefined}>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+        {label}
+      </dt>
+      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
+        {children}
+      </dd>
+    </div>
+  )
+}
+
+function Panel({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="rounded-lg border border-line bg-surface p-4 md:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
+          {description ? (
+            <p className="mt-0.5 text-sm text-ink-muted">{description}</p>
+          ) : null}
+        </div>
+        {action}
+      </div>
+      <div className="mt-4">{children}</div>
+    </section>
+  )
+}
+
+function textOrDash(value: unknown) {
+  const text = value == null ? '' : String(value).trim()
+  return text || <span className="text-ink-subtle">Not provided</span>
+}
+
+function invitationTone(status: string) {
+  if (status === 'accepted') return 'success' as const
+  if (status === 'pending') return 'waiting' as const
+  return 'neutral' as const
+}
+
+function StudentSections({
+  profile,
+  extras,
+  viewFull,
+}: {
+  profile: Record<string, unknown>
+  extras: StudentExtras | null | undefined
+  viewFull: boolean
+}) {
+  const dob = profile.date_of_birth as string | null | undefined
+  const age = ageFromDob(dob)
+  const created = profile.created_at
+    ? new Date(String(profile.created_at))
+    : null
+  const updated = profile.updated_at
+    ? new Date(String(profile.updated_at))
+    : null
+  const editedSinceSignup =
+    created && updated && updated.getTime() - created.getTime() > 60_000
+  const premium = extras?.premium
+
+  return (
+    <>
+      <Panel
+        title="Sign-up details"
+        description={
+          viewFull
+            ? editedSinceSignup
+              ? `Supplied during onboarding${created ? ` on ${formatDateOnly(created)}` : ''}. Last changed ${formatDateTime(String(profile.updated_at))}.`
+              : `Supplied during onboarding${created ? ` on ${formatDateOnly(created)}` : ''}.`
+            : 'You can see basic details only. Full sign-up answers need the “view full” student permission.'
+        }
+      >
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="Display name">{textOrDash(profile.display_name)}</Field>
+          <Field label="Major / field of interest">
+            {textOrDash(profile.major)}
+          </Field>
+          {viewFull ? (
+            <>
+              <Field label="Date of birth">
+                {dob ? (
+                  <>
+                    {formatDateOnly(dob)}
+                    {age != null ? (
+                      <span className="text-ink-muted"> · {age} years old</span>
+                    ) : null}
+                  </>
+                ) : (
+                  textOrDash(null)
+                )}
+              </Field>
+              <Field label="Parent / guardian email given">
+                {textOrDash(profile.parent_email)}
+              </Field>
+              <Field label="Strengths" wide>
+                {textOrDash(profile.strengths)}
+              </Field>
+              <Field label="Last creative project" wide>
+                {textOrDash(profile.last_creative_project)}
+              </Field>
+            </>
+          ) : null}
+          <Field label="Headline" wide>
+            {textOrDash(profile.headline)}
+          </Field>
+        </dl>
+      </Panel>
+
+      {extras ? (
+        <Panel
+          title="Parents & guardians"
+          description="Accounts linked to this student and invitations the student sent."
+        >
+          {extras.parents.length > 0 ? (
+            <ul className="divide-y divide-line rounded-md border border-line">
+              {extras.parents.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3 py-3"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      to={`/parents/${p.id}`}
+                      className="font-medium text-ink hover:underline"
+                    >
+                      {p.displayName || `@${p.username}`}
+                    </Link>
+                    <p className="truncate text-xs text-ink-muted">
+                      @{p.username}
+                      {p.email ? ` · ${p.email}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 text-xs text-ink-muted">
+                    {linkStatusChip(p.status)}
+                    <span>
+                      {p.confirmedAt
+                        ? `Confirmed ${formatDateOnly(p.confirmedAt)}`
+                        : `Requested ${formatDateOnly(p.linkedAt)}`}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-ink-muted">
+              No linked parent or guardian.
+            </p>
+          )}
+
+          {viewFull && extras.invitations.length > 0 ? (
+            <>
+              <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+                Invitations sent
+              </h3>
+              <ul className="mt-2 space-y-2">
+                {extras.invitations.map((inv) => (
+                  <li
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                  >
+                    <span className="break-all text-ink">
+                      {inv.parentEmail}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-ink-muted">
+                      Sent {formatDateOnly(inv.sentAt)}
+                      <Chip tone={invitationTone(inv.status)}>
+                        {inv.status}
+                      </Chip>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </Panel>
+      ) : null}
+
+      <Panel title="Plan & career page">
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="Plan">
+            {!premium ? (
+              <span className="text-ink-subtle">—</span>
+            ) : premium.active ? (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <Chip tone="success">Premium</Chip>
+                <span className="text-ink-muted">
+                  {premium.planName}
+                  {premium.currentPeriodEnd
+                    ? ` · renews ${formatDateOnly(premium.currentPeriodEnd)}`
+                    : ''}
+                </span>
+              </span>
+            ) : premium.status ? (
+              <span className="text-ink-muted">
+                Free · last subscription {premium.status.replace(/_/g, ' ')}
+              </span>
+            ) : (
+              <span className="text-ink-muted">Free</span>
+            )}
+          </Field>
+          <Field label="Public career page">
+            {profile.public_suspended ? (
+              <Chip tone="danger">Suspended</Chip>
+            ) : profile.is_public ? (
+              <Chip tone="success">Public</Chip>
+            ) : (
+              <span className="text-ink-muted">Private</span>
+            )}
+            {profile.public_slug ? (
+              <span className="text-ink-muted">
+                {' '}
+                · /career/{String(profile.public_slug)}
+              </span>
+            ) : null}
+          </Field>
+        </dl>
+        <p className="mt-4">
+          <Link
+            className="text-sm font-medium text-brand hover:underline"
+            to="/career"
+          >
+            Manage career profiles →
+          </Link>
+        </p>
+      </Panel>
+
+      {viewFull && extras ? (
+        <Panel
+          title="Career survey"
+          description={
+            extras?.survey
+              ? `Latest answers, submitted ${formatDateTime(extras.survey.submittedAt)}.`
+              : undefined
+          }
+        >
+          {extras?.survey ? (
+            <>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <Field label="Country / region">
+                  {extras.survey.region === 'OTHER' &&
+                  extras.survey.otherCountry
+                    ? extras.survey.otherCountry
+                    : textOrDash(
+                        REGION_LABELS[extras.survey.region ?? ''] ??
+                          extras.survey.region,
+                      )}
+                </Field>
+                <Field label="School class / year">
+                  {textOrDash(extras.survey.schoolClass?.replace(/_/g, ' '))}
+                </Field>
+                {extras.survey.answers.map((a, i) => (
+                  <Field key={i} label={a.question} wide>
+                    {a.answer.filter(Boolean).join(', ') || textOrDash(null)}
+                  </Field>
+                ))}
+              </dl>
+              {extras.survey.suggestions.length > 0 ? (
+                <>
+                  <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+                    Projects suggested to them
+                  </h3>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink">
+                    {extras.survey.suggestions.map((s) => (
+                      <li key={s.projectId}>
+                        {s.title}
+                        {s.field ? (
+                          <span className="text-ink-muted"> · {s.field}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-sm text-ink-muted">
+              This student has not completed the career survey while signed in.
+            </p>
+          )}
+        </Panel>
+      ) : null}
+    </>
+  )
 }
 
 type CompanyProject = {
@@ -114,7 +473,10 @@ export function AdminUserDetailPage() {
     if (!data) return
     const u = data.user
     ask({
-      title: status === 'suspended' ? `Suspend @${u.username}?` : `Reactivate @${u.username}?`,
+      title:
+        status === 'suspended'
+          ? `Suspend @${u.username}?`
+          : `Reactivate @${u.username}?`,
       description:
         status === 'suspended'
           ? 'They will be signed out and cannot use the platform until reactivated.'
@@ -199,9 +561,7 @@ export function AdminUserDetailPage() {
           await load()
         } catch (err) {
           toast.error(
-            err instanceof ApiError
-              ? err.message
-              : 'Could not update company.',
+            err instanceof ApiError ? err.message : 'Could not update company.',
           )
         } finally {
           setBusy(false)
@@ -318,9 +678,7 @@ export function AdminUserDetailPage() {
   const titleName =
     data?.user.role === 'company'
       ? String(data.profile?.company_name ?? data.user.username)
-      : String(
-          data?.profile?.display_name ?? data?.user.username ?? 'Profile',
-        )
+      : String(data?.profile?.display_name ?? data?.user.username ?? 'Profile')
 
   const verificationStatus = String(
     data?.profile?.verification_status ?? 'pending',
@@ -338,7 +696,15 @@ export function AdminUserDetailPage() {
         actions={
           <Button
             variant="tertiary"
-            to={data?.user.role === 'company' ? '/companies' : '/users'}
+            to={
+              data?.user.role === 'company'
+                ? '/companies'
+                : data?.user.role === 'student'
+                  ? '/students'
+                  : data?.user.role === 'parent'
+                    ? '/parents'
+                    : '/users'
+            }
           >
             ← Back
           </Button>
@@ -357,8 +723,18 @@ export function AdminUserDetailPage() {
         <div className="mt-8 grid gap-10 lg:grid-cols-[14rem_minmax(0,1fr)]">
           <div className="flex flex-col items-start gap-3">
             <Avatar src={data.pictureUrl} name={titleName} size="lg" />
-            <Chip tone={data.user.status === 'active' ? 'success' : data.user.status === 'pending_deletion' ? 'waiting' : 'danger'}>
-              {data.user.status === 'pending_deletion' ? 'pending deletion' : data.user.status}
+            <Chip
+              tone={
+                data.user.status === 'active'
+                  ? 'success'
+                  : data.user.status === 'pending_deletion'
+                    ? 'waiting'
+                    : 'danger'
+              }
+            >
+              {data.user.status === 'pending_deletion'
+                ? 'pending deletion'
+                : data.user.status}
             </Chip>
             {data.user.status === 'pending_deletion' && canSuspend ? (
               <Button
@@ -487,71 +863,13 @@ export function AdminUserDetailPage() {
                     </Button>
                   </form>
                 ) : (
-                  <>
-                    <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-                      <div>
-                        <dt className="text-ink-muted">Display name</dt>
-                        <dd className="text-ink">
-                          {String(data.profile.display_name ?? '—')}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-ink-muted">Major</dt>
-                        <dd className="text-ink">
-                          {String(data.profile.major ?? '—')}
-                        </dd>
-                      </div>
-                      {data.access.viewFull ? (
-                        <>
-                          <div>
-                            <dt className="text-ink-muted">Date of birth</dt>
-                            <dd className="text-ink">
-                              {formatDateOnly(
-                                data.profile.date_of_birth as
-                                  | string
-                                  | Date
-                                  | null
-                                  | undefined,
-                              )}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-ink-muted">Parent email</dt>
-                            <dd className="text-ink">
-                              {String(data.profile.parent_email ?? '—')}
-                            </dd>
-                          </div>
-                        </>
-                      ) : null}
-                      <div>
-                        <dt className="text-ink-muted">Public career</dt>
-                        <dd className="text-ink">
-                          {data.profile.public_suspended
-                            ? 'Suspended'
-                            : data.profile.is_public
-                              ? 'Opted in'
-                              : 'Private'}
-                          {data.profile.public_slug
-                            ? ` · /career/${String(data.profile.public_slug)}`
-                            : ''}
-                        </dd>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <dt className="text-ink-muted">Headline</dt>
-                        <dd className="text-ink">
-                          {String(data.profile.headline ?? '—')}
-                        </dd>
-                      </div>
-                    </dl>
-                    <p className="mt-4">
-                      <Link
-                        className="text-sm font-medium text-brand hover:underline"
-                        to="/career"
-                      >
-                        Manage career profiles →
-                      </Link>
-                    </p>
-                  </>
+                  <div className="mt-4 space-y-4">
+                    <StudentSections
+                      profile={data.profile}
+                      extras={data.student}
+                      viewFull={data.access.viewFull}
+                    />
+                  </div>
                 )}
               </section>
             ) : null}
@@ -586,8 +904,7 @@ export function AdminUserDetailPage() {
                   </form>
                 ) : (
                   <p className="mt-2 text-sm text-ink">
-                    Display name:{' '}
-                    {String(data.profile.display_name ?? '—')}
+                    Display name: {String(data.profile.display_name ?? '—')}
                   </p>
                 )}
                 <h3 className="mt-6 text-sm font-semibold text-ink">
@@ -598,13 +915,28 @@ export function AdminUserDetailPage() {
                   (data.profile.children as unknown[]).length > 0 ? (
                     (
                       data.profile.children as Array<{
+                        id?: string
                         username: string
                         display_name: string
                         status: string
                       }>
                     ).map((c) => (
-                      <li key={c.username} className="text-ink">
-                        {c.display_name} (@{c.username}) — {c.status}
+                      <li
+                        key={c.username}
+                        className="flex flex-wrap items-center gap-2 text-ink"
+                      >
+                        {c.id ? (
+                          <Link
+                            to={`/students/${c.id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {c.display_name}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">{c.display_name}</span>
+                        )}
+                        <span className="text-ink-muted">@{c.username}</span>
+                        {linkStatusChip(c.status)}
                       </li>
                     ))
                   ) : (

@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom'
 import {
+  BuildingsIcon,
   CheckCircleIcon,
   EyeIcon,
   GlobeIcon,
+  HourglassMediumIcon,
   ProhibitIcon,
+  SealCheckIcon,
   XCircleIcon,
 } from '@phosphor-icons/react'
 import { Chip } from '../../components/ui/Chip'
@@ -16,6 +19,7 @@ import {
   type Column,
 } from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { StatCards } from '../../components/ui/StatCards'
 import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
@@ -63,6 +67,9 @@ export function AdminCompaniesPage() {
     itemsKey: 'companies',
     filterKeys: ['verification'],
   })
+  const stats = companies.raw?.stats as
+    | Record<'all' | VerificationStatus, number>
+    | undefined
 
   function setVerification(
     company: CompanyRow,
@@ -201,6 +208,22 @@ export function AdminCompaniesPage() {
       <PageHeader
         title="Companies"
         description="Approve or suspend company accounts before they can post projects."
+      />
+
+      <StatCards
+        label="Company totals"
+        loading={companies.isLoading}
+        active={companies.filters.verification || 'all'}
+        onSelect={(key) =>
+          companies.setFilter('verification', key === 'all' ? '' : key)
+        }
+        items={[
+          { key: 'all', label: 'All companies', value: stats?.all, icon: BuildingsIcon, tone: 'brand' },
+          { key: 'approved', label: 'Approved', value: stats?.approved, icon: SealCheckIcon, tone: 'success' },
+          { key: 'pending', label: 'Pending', value: stats?.pending, icon: HourglassMediumIcon, tone: 'warning' },
+          { key: 'suspended', label: 'Suspended', value: stats?.suspended, icon: ProhibitIcon, tone: 'danger' },
+          { key: 'rejected', label: 'Rejected', value: stats?.rejected, icon: XCircleIcon, tone: 'neutral' },
+        ]}
       />
 
       <DataTable

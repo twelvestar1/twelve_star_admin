@@ -3,6 +3,7 @@ import { ApiError } from './api'
 
 export const queryKeys = {
   overview: ['admin', 'overview'] as const,
+  guardianRequests: ['admin', 'parent-unlink-requests'] as const,
 }
 
 export const queryClient = new QueryClient({

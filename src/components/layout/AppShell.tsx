@@ -18,7 +18,11 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import {
+  AddressBookIcon,
   ArrowSquareOutIcon,
+  CompassIcon,
+  UserMinusIcon,
+  UsersIcon,
   BriefcaseIcon,
   BuildingsIcon,
   CaretDownIcon,
@@ -41,7 +45,10 @@ import {
   XIcon,
   BooksIcon,
 } from '@phosphor-icons/react'
+import { useQuery } from '@tanstack/react-query'
 import { APP_CONFIG } from '../../config/app'
+import { api } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
 import { useAuth } from '../../lib/auth'
 import { NAV_PERMISSIONS } from '../../lib/permissions'
 import { roleLabel } from '../../lib/roles'
@@ -89,8 +96,11 @@ const NAV: NavSectionDef[] = [
         label: 'People',
         icon: UsersThreeIcon,
         children: [
-          leaf('/users', 'Users & students', StudentIcon),
+          leaf('/students', 'Students', StudentIcon),
+          leaf('/parents', 'Parents & guardians', UsersIcon),
+          leaf('/guardian-requests', 'Guardian requests', UserMinusIcon),
           leaf('/companies', 'Companies', BuildingsIcon),
+          leaf('/users', 'All accounts', AddressBookIcon),
         ],
       },
       {
@@ -110,6 +120,7 @@ const NAV: NavSectionDef[] = [
         icon: GraduationCapIcon,
         children: [
           leaf('/career', 'Career profiles', ChartBarIcon),
+          leaf('/career-guide', 'Career Guide', CompassIcon),
           leaf('/resources', 'Library & resources', BooksIcon),
           leaf('/spotlights', 'Spotlights', MegaphoneIcon),
           leaf('/survey', 'Survey', ListChecksIcon),
@@ -183,6 +194,34 @@ const SHORTCUT_LABEL =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
     ? '⌘B'
     : 'Ctrl+B'
+
+/** Pending-work counts keyed by nav path, e.g. { '/guardian-requests': 3 }. */
+const NavBadgesContext = createContext<Record<string, number>>({})
+
+function NavCount({ value, hidden }: { value: number; hidden: boolean }) {
+  return (
+    <span
+      aria-label={`${value} pending`}
+      className={cn(
+        'ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning px-1.5 text-[11px] font-bold text-white transition-opacity duration-150',
+        hidden && 'opacity-0',
+      )}
+    >
+      {value > 99 ? '99+' : value}
+    </span>
+  )
+}
+
+function IconWithDot({ icon: Icon, dot }: { icon: Icon; dot: boolean }) {
+  return (
+    <span className="relative shrink-0">
+      <Icon className="h-5 w-5" weight="duotone" />
+      {dot ? (
+        <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-surface" />
+      ) : null}
+    </span>
+  )
+}
 
 function FadeLabel({
   hidden,
@@ -274,9 +313,12 @@ function NavLeafLink({
   nested?: boolean
   onNavigate: () => void
 }) {
-  const Icon = item.icon
+  const badge = useContext(NavBadgesContext)[item.to] ?? 0
   return (
-    <RailTip label={item.label} enabled={collapsed}>
+    <RailTip
+      label={badge ? `${item.label} (${badge})` : item.label}
+      enabled={collapsed}
+    >
       <NavLink
         to={item.to}
         end={item.end}
@@ -285,13 +327,16 @@ function NavLeafLink({
         className={({ isActive }) =>
           cn(
             linkBase,
-            nested && 'min-h-9 pl-[2.875rem] font-medium',
+            nested && 'min-h-9 pl-[2.875rem] pr-2 font-medium',
             isActive ? linkActive : linkIdle,
           )
         }
       >
-        {nested ? null : <Icon className="h-5 w-5 shrink-0" weight="duotone" />}
+        {nested ? null : (
+          <IconWithDot icon={item.icon} dot={collapsed && badge > 0} />
+        )}
         <FadeLabel hidden={collapsed}>{item.label}</FadeLabel>
+        {badge > 0 ? <NavCount value={badge} hidden={collapsed} /> : null}
       </NavLink>
     </RailTip>
   )
@@ -316,6 +361,7 @@ function GroupFlyout({
   onPointerLeave: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const badges = useContext(NavBadgesContext)
   const [top, setTop] = useState(anchor.top)
 
   useLayoutEffect(() => {
@@ -373,6 +419,9 @@ function GroupFlyout({
               >
                 <Icon className="h-4 w-4 shrink-0" weight="duotone" />
                 <span className="truncate">{child.label}</span>
+                {badges[child.to] ? (
+                  <NavCount value={badges[child.to]} hidden={false} />
+                ) : null}
               </Link>
             </li>
           )
@@ -400,7 +449,11 @@ function NavGroupItem({
   const buttonRef = useRef<HTMLButtonElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
   const [flyout, setFlyout] = useState<DOMRect | null>(null)
-  const Icon = group.icon
+  const badges = useContext(NavBadgesContext)
+  const groupBadge = group.children.reduce(
+    (sum, c) => sum + (badges[c.to] ?? 0),
+    0,
+  )
   const containsActive = group.children.some((c) => isLeafActive(c, pathname))
 
   const openFlyout = () => {
@@ -453,10 +506,13 @@ function NavGroupItem({
           collapsed && flyout && !containsActive && 'bg-paper text-ink',
         )}
       >
-        <Icon className="h-5 w-5 shrink-0" weight="duotone" />
+        <IconWithDot icon={group.icon} dot={collapsed && groupBadge > 0} />
         <FadeLabel hidden={collapsed} className="flex-1">
           {group.label}
         </FadeLabel>
+        {groupBadge > 0 && !open && !collapsed ? (
+          <NavCount value={groupBadge} hidden={false} />
+        ) : null}
         <CaretDownIcon
           className={cn(
             'h-3.5 w-3.5 shrink-0 text-ink-subtle transition-[transform,opacity] duration-150',
@@ -695,6 +751,29 @@ function ShellFrame({ children }: { children: ReactNode }) {
   const active = findActive(sections, pathname)
   const activeGroupId = active?.group?.id
 
+  const canSeeGuardianRequests = Boolean(
+    user && can(NAV_PERMISSIONS['/guardian-requests']),
+  )
+  const guardianPending = useQuery({
+    queryKey: [...queryKeys.guardianRequests, 'pending-count'],
+    queryFn: async () => {
+      const res = await api<{
+        pendingCount?: number
+        requests?: Array<{ status: string }>
+      }>('/admin/parent-unlink-requests?status=pending&pageSize=1')
+      return (
+        res.pendingCount ??
+        res.requests?.filter((r) => r.status === 'pending').length ??
+        0
+      )
+    },
+    enabled: canSeeGuardianRequests,
+    refetchInterval: 120_000,
+  })
+  const navBadges: Record<string, number> = {
+    '/guardian-requests': guardianPending.data ?? 0,
+  }
+
   useEffect(() => {
     if (activeGroupId) uiActions.setGroupOpen(activeGroupId, true)
   }, [activeGroupId])
@@ -766,7 +845,8 @@ function ShellFrame({ children }: { children: ReactNode }) {
     setMobileOpen(false)
     ask({
       title: 'Log out?',
-      description: 'You will need to sign in again to access the admin console.',
+      description:
+        'You will need to sign in again to access the admin console.',
       confirmLabel: 'Log out',
       tone: 'danger',
       onConfirm: async () => {
@@ -780,164 +860,172 @@ function ShellFrame({ children }: { children: ReactNode }) {
   const role = roleLabel(user.role)
 
   return (
-    <div className="flex min-h-dvh bg-paper">
-      {/* Desktop sidebar: pinned to the viewport with its own scroll area. */}
-      <aside
-        className={cn(
-          'sticky top-0 z-20 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-line bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex',
-          collapsed ? 'w-[4.5rem]' : 'w-64',
-        )}
-      >
-        <Brand
-          collapsed={collapsed}
-          role={role}
-          onToggle={uiActions.toggleSidebar}
-        />
-        <SideNav
-          sections={sections}
-          collapsed={collapsed}
-          pathname={pathname}
-          onNavigate={closeMobile}
-          onLogout={requestLogout}
-        />
-      </aside>
-
-      {/* Mobile drawer */}
-      <div
-        className={cn(
-          'fixed inset-0 z-50 md:hidden',
-          mobileOpen ? 'pointer-events-auto' : 'pointer-events-none',
-        )}
-        aria-hidden={!mobileOpen}
-      >
-        <button
-          type="button"
-          aria-label="Close menu"
-          tabIndex={mobileOpen ? 0 : -1}
-          className={cn(
-            'absolute inset-0 bg-ink/40 transition-opacity duration-200',
-            mobileOpen ? 'opacity-100' : 'opacity-0',
-          )}
-          onClick={closeMobile}
-        />
+    <NavBadgesContext.Provider value={navBadges}>
+      <div className="flex min-h-dvh bg-paper">
+        {/* Desktop sidebar: pinned to the viewport with its own scroll area. */}
         <aside
           className={cn(
-            'relative z-10 flex h-full w-[min(18rem,88vw)] flex-col bg-surface shadow-lg transition-transform duration-200 ease-out',
-            mobileOpen ? 'translate-x-0' : '-translate-x-full',
+            'sticky top-0 z-20 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-line bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex',
+            collapsed ? 'w-[4.5rem]' : 'w-64',
           )}
-          inert={!mobileOpen}
         >
-          <Brand collapsed={false} role={role} />
+          <Brand
+            collapsed={collapsed}
+            role={role}
+            onToggle={uiActions.toggleSidebar}
+          />
           <SideNav
             sections={sections}
-            collapsed={false}
+            collapsed={collapsed}
             pathname={pathname}
             onNavigate={closeMobile}
             onLogout={requestLogout}
           />
         </aside>
-      </div>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
-          <div className="flex h-14 items-center gap-3 px-4 sm:h-16 sm:px-6">
-            <button
-              type="button"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-brand/25 bg-surface text-ink shadow-sm hover:bg-accent-subtle md:hidden"
-              aria-expanded={mobileOpen}
-              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-              onClick={() => setMobileOpen((v) => !v)}
-            >
-              {mobileOpen ? (
-                <XIcon className="h-5 w-5" weight="bold" />
-              ) : (
-                <ListIcon className="h-5 w-5" weight="bold" />
-              )}
-            </button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs text-ink-muted">
-                {active?.group ? active.group.label : APP_CONFIG.consoleName}
-              </p>
-              <p className="truncate text-sm font-semibold text-ink">
-                {active?.item.label ?? `Welcome back, ${user.username}`}
-              </p>
-            </div>
-            <div className="relative ml-auto shrink-0" ref={accountRef}>
+        {/* Mobile drawer */}
+        <div
+          className={cn(
+            'fixed inset-0 z-50 md:hidden',
+            mobileOpen ? 'pointer-events-auto' : 'pointer-events-none',
+          )}
+          aria-hidden={!mobileOpen}
+        >
+          <button
+            type="button"
+            aria-label="Close menu"
+            tabIndex={mobileOpen ? 0 : -1}
+            className={cn(
+              'absolute inset-0 bg-ink/40 transition-opacity duration-200',
+              mobileOpen ? 'opacity-100' : 'opacity-0',
+            )}
+            onClick={closeMobile}
+          />
+          <aside
+            className={cn(
+              'relative z-10 flex h-full w-[min(18rem,88vw)] flex-col bg-surface shadow-lg transition-transform duration-200 ease-out',
+              mobileOpen ? 'translate-x-0' : '-translate-x-full',
+            )}
+            inert={!mobileOpen}
+          >
+            <Brand collapsed={false} role={role} />
+            <SideNav
+              sections={sections}
+              collapsed={false}
+              pathname={pathname}
+              onNavigate={closeMobile}
+              onLogout={requestLogout}
+            />
+          </aside>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+          <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
+            <div className="flex h-14 items-center gap-3 px-4 sm:h-16 sm:px-6">
               <button
                 type="button"
-                className="inline-flex min-h-10 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-paper"
-                aria-expanded={accountOpen}
-                aria-haspopup="menu"
-                aria-controls={accountMenuId}
-                onClick={() => setAccountOpen((v) => !v)}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-brand/25 bg-surface text-ink shadow-sm hover:bg-accent-subtle md:hidden"
+                aria-expanded={mobileOpen}
+                aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+                onClick={() => setMobileOpen((v) => !v)}
               >
-                <div className="hidden text-right sm:block">
-                  <p className="text-sm font-medium text-ink">{user.username}</p>
-                  <p className="text-xs text-ink-muted">{user.email}</p>
-                </div>
-                <span
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white"
-                  aria-hidden="true"
-                >
-                  {user.username.slice(0, 1).toUpperCase()}
-                </span>
-                <CaretDownIcon
-                  className={cn(
-                    'hidden h-3.5 w-3.5 text-ink-muted transition-transform sm:block',
-                    accountOpen && 'rotate-180',
-                  )}
-                  weight="bold"
-                />
+                {mobileOpen ? (
+                  <XIcon className="h-5 w-5" weight="bold" />
+                ) : (
+                  <ListIcon className="h-5 w-5" weight="bold" />
+                )}
               </button>
-
-              {accountOpen ? (
-                <div
-                  id={accountMenuId}
-                  role="menu"
-                  className={cn(
-                    'z-50 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(33,20,58,0.12)]',
-                    'fixed inset-x-4 top-[3.75rem] w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-52',
-                  )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs text-ink-muted">
+                  {active?.group ? active.group.label : APP_CONFIG.consoleName}
+                </p>
+                <p className="truncate text-sm font-semibold text-ink">
+                  {active?.item.label ?? `Welcome back, ${user.username}`}
+                </p>
+              </div>
+              <div className="relative ml-auto shrink-0" ref={accountRef}>
+                <button
+                  type="button"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-paper"
+                  aria-expanded={accountOpen}
+                  aria-haspopup="menu"
+                  aria-controls={accountMenuId}
+                  onClick={() => setAccountOpen((v) => !v)}
                 >
-                  <Link
-                    role="menuitem"
-                    to="/profile"
-                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
-                    onClick={() => setAccountOpen(false)}
+                  <div className="hidden text-right sm:block">
+                    <p className="text-sm font-medium text-ink">
+                      {user.username}
+                    </p>
+                    <p className="text-xs text-ink-muted">{user.email}</p>
+                  </div>
+                  <span
+                    className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white"
+                    aria-hidden="true"
                   >
-                    <UserCircleIcon className="h-4 w-4" weight="duotone" />
-                    Profile
-                  </Link>
-                  <Link
-                    role="menuitem"
-                    to="/settings/socials"
-                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
-                    onClick={() => setAccountOpen(false)}
+                    {user.username.slice(0, 1).toUpperCase()}
+                    <span className="absolute bottom-0 right-0 flex h-2.5 w-2.5 items-center justify-center">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success/70 motion-reduce:animate-none" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-success ring-2 ring-surface" />
+                    </span>
+                  </span>
+                  <CaretDownIcon
+                    className={cn(
+                      'hidden h-3.5 w-3.5 text-ink-muted transition-transform sm:block',
+                      accountOpen && 'rotate-180',
+                    )}
+                    weight="bold"
+                  />
+                </button>
+
+                {accountOpen ? (
+                  <div
+                    id={accountMenuId}
+                    role="menu"
+                    className={cn(
+                      'z-50 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_rgba(33,20,58,0.12)]',
+                      'fixed inset-x-4 top-[3.75rem] w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-52',
+                    )}
                   >
-                    <GearSixIcon className="h-4 w-4" weight="duotone" />
-                    Settings
-                  </Link>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-danger hover:bg-danger-subtle"
-                    onClick={requestLogout}
-                  >
-                    <SignOutIcon className="h-4 w-4" weight="duotone" />
-                    Log out
-                  </button>
-                </div>
-              ) : null}
+                    <Link
+                      role="menuitem"
+                      to="/profile"
+                      className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
+                      onClick={() => setAccountOpen(false)}
+                    >
+                      <UserCircleIcon className="h-4 w-4" weight="duotone" />
+                      Profile
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      to="/settings/socials"
+                      className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-ink hover:bg-accent-subtle hover:text-brand"
+                      onClick={() => setAccountOpen(false)}
+                    >
+                      <GearSixIcon className="h-4 w-4" weight="duotone" />
+                      Settings
+                    </Link>
+                    <button
+                      role="menuitem"
+                      type="button"
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-danger hover:bg-danger-subtle"
+                      onClick={requestLogout}
+                    >
+                      <SignOutIcon className="h-4 w-4" weight="duotone" />
+                      Log out
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:py-8">
-          {children}
-        </main>
+          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:py-8">
+            {children}
+          </main>
+        </div>
+
+        {confirmDialog}
       </div>
-
-      {confirmDialog}
-    </div>
+    </NavBadgesContext.Provider>
   )
 }

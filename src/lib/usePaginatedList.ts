@@ -47,6 +47,8 @@ export type PaginatedList<T> = {
   setSearch: (value: string) => void
   filters: Record<string, string>
   setFilter: (key: string, value: string) => void
+  /** Replace several filters at once; keys left out are reset to their defaults. */
+  setFilters: (values: Record<string, string>) => void
   setPage: (page: number) => void
   setPageSize: (size: number) => void
 }
@@ -149,6 +151,9 @@ export function usePaginatedList<T>(opts: Options): PaginatedList<T> {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raw, page, pagination.totalPages])
 
+  const toParam = (key: string, value: string) =>
+    value === (filterDefaults[key] ?? '') ? null : value === '' ? ALL : value
+
   return {
     items,
     pagination,
@@ -161,15 +166,16 @@ export function usePaginatedList<T>(opts: Options): PaginatedList<T> {
     search,
     setSearch: setSearchState,
     filters,
-    setFilter: (key, value) =>
-      update({
-        [key]:
-          value === (filterDefaults[key] ?? '')
-            ? null
-            : value === ''
-              ? ALL
-              : value,
-      }),
+    setFilter: (key, value) => update({ [key]: toParam(key, value) }),
+    setFilters: (values) =>
+      update(
+        Object.fromEntries(
+          filterKeys.map((key) => [
+            key,
+            toParam(key, values[key] ?? filterDefaults[key] ?? ''),
+          ]),
+        ),
+      ),
     setPage: (next) =>
       update({ page: next > 1 ? String(next) : null }, false),
     setPageSize: (size) =>
