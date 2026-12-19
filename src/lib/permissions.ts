@@ -28,5 +28,6 @@ export const NAV_PERMISSIONS: Record<string, string[]> = {
   '/leads': ['resources.manage'],
   '/staff': ['staff.list', 'staff.create', 'staff.manage_permissions'],
   '/audit': ['audit.view'],
+  '/legal': ['resources.manage'],
   '/profile': [], // any staff can open their own profile
 }

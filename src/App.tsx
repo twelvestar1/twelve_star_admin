@@ -7,6 +7,7 @@ import { AdminGuardianRequestsPage } from './pages/admin/AdminGuardianRequestsPa
 import { AdminParentsPage } from './pages/admin/AdminParentsPage'
 import { AdminStudentsPage } from './pages/admin/AdminStudentsPage'
 import { AdminLeadsPage } from './pages/admin/AdminLeadsPage'
+import { AdminLegalPage } from './pages/admin/AdminLegalPage'
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
 import { AdminProjectsPage } from './pages/admin/AdminProjectsPage'
 import { AdminResourcesPage } from './pages/admin/AdminResourcesPage'
@@ -61,6 +62,7 @@ function App() {
           <Route path="/leads" element={<AdminLeadsPage />} />
           <Route path="/staff" element={<AdminStaffPage />} />
           <Route path="/audit" element={<AdminAuditPage />} />
+          <Route path="/legal" element={<AdminLegalPage />} />
           <Route path="/profile" element={<AdminProfilePage />} />
           <Route path="/settings" element={<AdminSettingsPage />} />
           <Route path="/settings/:section" element={<AdminSettingsPage />} />

@@ -29,6 +29,7 @@ import {
   ChartBarIcon,
   CreditCardIcon,
   EnvelopeSimpleIcon,
+  FileTextIcon,
   GearSixIcon,
   GraduationCapIcon,
   ListIcon,
@@ -140,6 +141,7 @@ const NAV: NavSectionDef[] = [
         children: [
           leaf('/staff', 'Staff & privileges', ShieldCheckIcon),
           leaf('/audit', 'Audit & reports', ScrollIcon),
+          leaf('/legal', 'Legal documents', FileTextIcon),
           leaf('/settings', 'Settings', GearSixIcon),
         ],
       },
