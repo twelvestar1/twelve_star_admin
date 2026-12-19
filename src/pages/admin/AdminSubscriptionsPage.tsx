@@ -1,14 +1,32 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { AppShell } from '../../components/layout/AppShell'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  CopyIcon,
+  EyeIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@phosphor-icons/react'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
+import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import {
+  CellStack,
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
+import { Tabs, useUrlTab } from '../../components/ui/Tabs'
 import { Textarea } from '../../components/ui/Textarea'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 // ——— Types ———
 
@@ -38,6 +56,7 @@ type Plan = {
   features: string[]
   trialDays: number
   sortOrder: number
+  activeSubscribers?: number
   createdAt: string
   updatedAt: string
 }
@@ -101,58 +120,130 @@ function intervalLabel(interval: string) {
 
 // ——— Entitlements table ———
 
-function EntitlementTable({
-  rows,
-  empty,
-}: {
-  rows: Entitlement[]
-  empty: string
-}) {
-  if (rows.length === 0) {
-    return (
-      <p className="mt-4 rounded-lg border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-ink-muted">
-        {empty}
-      </p>
-    )
-  }
+const ENTITLEMENT_STATUS_OPTIONS = [
+  { value: '', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'trialing', label: 'Trialing' },
+  { value: 'past_due', label: 'Past due' },
+  { value: 'incomplete', label: 'Incomplete' },
+  { value: 'canceled', label: 'Canceled' },
+  { value: 'unpaid', label: 'Unpaid' },
+]
+
+const entitlementColumns: Column<Entitlement>[] = [
+  {
+    key: 'account',
+    header: 'Account',
+    cell: (e) => (
+      <CellStack
+        primary={
+          <Link to={`/users/${e.userId}`} className="hover:underline">
+            @{e.username}
+          </Link>
+        }
+        secondary={e.email}
+      />
+    ),
+  },
+  {
+    key: 'plan',
+    header: 'Plan',
+    cell: (e) => (
+      <span className="capitalize text-ink-muted">{planLabel(e.planCode)}</span>
+    ),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    cell: (e) => <Chip tone={statusTone(e.status)}>{e.status.replace(/_/g, ' ')}</Chip>,
+  },
+  {
+    key: 'period',
+    header: 'Period end',
+    className: 'whitespace-nowrap',
+    cell: (e) => <span className="text-ink-muted">{formatDate(e.currentPeriodEnd)}</span>,
+  },
+  {
+    key: 'stripe',
+    header: 'Stripe subscription',
+    hideBelow: 'lg',
+    cell: (e) =>
+      e.stripeSubscriptionId ? (
+        <code className="rounded bg-paper px-1.5 py-0.5 text-xs text-ink-muted">
+          {e.stripeSubscriptionId}
+        </code>
+      ) : (
+        <span className="text-ink-subtle">—</span>
+      ),
+  },
+  {
+    key: 'updated',
+    header: 'Updated',
+    className: 'whitespace-nowrap',
+    hideBelow: 'md',
+    cell: (e) => <span className="text-ink-muted">{formatDate(e.updatedAt, true)}</span>,
+  },
+]
+
+function EntitlementsTab({ flow }: { flow: 'student' | 'company' }) {
+  const list = usePaginatedList<Entitlement>({
+    queryKey: ['admin', 'entitlements', flow],
+    endpoint: '/admin/billing/entitlements',
+    itemsKey: 'entitlements',
+    fixedParams: { flow },
+    filterKeys: ['status'],
+  })
   return (
-    <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="min-w-full text-left text-sm">
-        <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-          <tr>
-            <th className="px-4 py-3">Account</th>
-            <th className="px-4 py-3">Plan</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3">Period end</th>
-            <th className="px-4 py-3">Updated</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((e) => (
-            <tr key={e.id} className="border-b border-line last:border-0">
-              <td className="px-4 py-3">
-                <p className="font-medium text-ink">@{e.username}</p>
-                <p className="break-all text-xs text-ink-muted">{e.email}</p>
-              </td>
-              <td className="px-4 py-3 capitalize text-ink-muted">
-                {planLabel(e.planCode)}
-              </td>
-              <td className="px-4 py-3">
-                <Chip tone={statusTone(e.status)}>{e.status}</Chip>
-              </td>
-              <td className="px-4 py-3 text-ink-muted">
-                {e.currentPeriodEnd
-                  ? new Date(e.currentPeriodEnd).toLocaleDateString()
-                  : '—'}
-              </td>
-              <td className="px-4 py-3 text-ink-muted">
-                {new Date(e.updatedAt).toLocaleString()}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <StripeNote configured={list.raw?.stripeConfigured as boolean | undefined} />
+      <DataTable
+        list={list}
+        columns={entitlementColumns}
+        rowKey={(e) => e.id}
+        itemLabel="subscriptions"
+        searchPlaceholder="Search account, email or plan"
+        emptyMessage={
+          flow === 'student'
+            ? 'No student subscription records yet.'
+            : 'No company subscription records yet.'
+        }
+        filters={
+          <FilterSelect
+            label="Status"
+            value={list.filters.status}
+            onChange={(v) => list.setFilter('status', v)}
+            options={ENTITLEMENT_STATUS_OPTIONS}
+          />
+        }
+        actions={(e) => [
+          {
+            label: 'View account',
+            icon: <EyeIcon weight="bold" />,
+            to: `/users/${e.userId}`,
+          },
+          {
+            label: 'Copy Stripe ID',
+            icon: <CopyIcon weight="bold" />,
+            hidden: !e.stripeSubscriptionId,
+            onSelect: () =>
+              void navigator.clipboard
+                .writeText(e.stripeSubscriptionId ?? '')
+                .then(() => toast.success('Stripe subscription ID copied.')),
+          },
+        ]}
+      />
+    </>
+  )
+}
+
+function StripeNote({ configured }: { configured: boolean | undefined }) {
+  if (configured == null) return null
+  return (
+    <p className="mt-4 text-sm text-ink-muted">
+      {configured
+        ? 'Stripe is configured. Entitlement updates arrive via webhooks.'
+        : 'Stripe is not configured yet — set STRIPE_SECRET_KEY on the backend.'}
+    </p>
   )
 }
 
@@ -438,125 +529,235 @@ function PlanFormDrawer({
 
 // ——— Plan table ———
 
-function PlanTable({
-  plans,
-  onEdit,
-  onDelete,
-}: {
-  plans: Plan[]
-  onEdit: (p: Plan) => void
-  onDelete: (code: string) => void
-}) {
+const planColumns: Column<Plan>[] = [
+  {
+    key: 'plan',
+    header: 'Plan',
+    className: 'min-w-[14rem]',
+    cell: (p) => (
+      <div className="min-w-0">
+        <p className="font-medium text-ink">{p.name}</p>
+        <p className="text-xs text-ink-muted">{p.code}</p>
+        {p.description ? (
+          <ExpandableText text={p.description} className="mt-1 text-xs" />
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    key: 'audience',
+    header: 'Audience',
+    cell: (p) => <span className="capitalize text-ink-muted">{p.audience}</span>,
+  },
+  {
+    key: 'price',
+    header: 'Price',
+    className: 'whitespace-nowrap',
+    cell: (p) => (
+      <span className="text-ink-muted">
+        {p.priceAmount > 0
+          ? `${formatPrice(p.priceAmount, p.currency)} ${intervalLabel(p.interval)}`
+          : 'Free'}
+        {p.trialDays > 0 ? (
+          <span className="block text-xs">{p.trialDays}-day trial</span>
+        ) : null}
+      </span>
+    ),
+  },
+  {
+    key: 'features',
+    header: 'Features',
+    hideBelow: 'xl',
+    cell: (p) =>
+      p.features.length ? (
+        <ExpandableText text={p.features.map((f) => `• ${f}`).join('\n')} />
+      ) : (
+        <span className="text-ink-subtle">—</span>
+      ),
+  },
+  {
+    key: 'subscribers',
+    header: 'Active subs',
+    hideBelow: 'md',
+    className: 'text-right',
+    cell: (p) => (
+      <span className="text-ink-muted">{p.activeSubscribers ?? '—'}</span>
+    ),
+  },
+  {
+    key: 'stripe',
+    header: 'Stripe Price ID',
+    hideBelow: 'lg',
+    cell: (p) =>
+      p.stripePriceId ? (
+        <code className="rounded bg-paper px-1.5 py-0.5 text-xs text-ink-muted">
+          {p.stripePriceId}
+        </code>
+      ) : (
+        <span className="text-xs text-danger">Not set</span>
+      ),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    cell: (p) => (
+      <Chip tone={p.active ? 'success' : 'neutral'}>
+        {p.active ? 'Active' : 'Inactive'}
+      </Chip>
+    ),
+  },
+]
+
+const transactionColumns: Column<AdminTransaction>[] = [
+  {
+    key: 'date',
+    header: 'Date',
+    className: 'whitespace-nowrap',
+    cell: (tx) => <span className="text-ink-muted">{formatDate(tx.createdAt, true)}</span>,
+  },
+  {
+    key: 'account',
+    header: 'Account',
+    cell: (tx) => (
+      <CellStack
+        primary={
+          <Link to={`/users/${tx.userId}`} className="hover:underline">
+            @{tx.username}
+          </Link>
+        }
+        secondary={tx.email}
+      />
+    ),
+  },
+  {
+    key: 'plan',
+    header: 'Plan',
+    cell: (tx) => (
+      <span className="capitalize text-ink-muted">{planLabel(tx.planCode)}</span>
+    ),
+  },
+  {
+    key: 'description',
+    header: 'Description',
+    cell: (tx) => (
+      <div>
+        <ExpandableText text={tx.description} />
+        <span className="text-xs capitalize text-ink-subtle">
+          {tx.type.replace(/_/g, ' ')}
+        </span>
+      </div>
+    ),
+  },
+  {
+    key: 'amount',
+    header: 'Amount',
+    className: 'whitespace-nowrap text-right',
+    cell: (tx) => (
+      <span className="font-medium text-ink">{formatPrice(tx.amount, tx.currency)}</span>
+    ),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    cell: (tx) => (
+      <Chip
+        tone={
+          tx.status === 'succeeded'
+            ? 'success'
+            : tx.status === 'failed'
+              ? 'danger'
+              : 'neutral'
+        }
+      >
+        {tx.status}
+      </Chip>
+    ),
+  },
+  {
+    key: 'invoice',
+    header: 'Invoice',
+    hideBelow: 'xl',
+    cell: (tx) =>
+      tx.stripeInvoiceId ? (
+        <code className="rounded bg-paper px-1.5 py-0.5 text-xs text-ink-muted">
+          {tx.stripeInvoiceId}
+        </code>
+      ) : (
+        <span className="text-ink-subtle">—</span>
+      ),
+  },
+]
+
+function TransactionsTab() {
+  const list = usePaginatedList<AdminTransaction>({
+    queryKey: ['admin', 'transactions'],
+    endpoint: '/admin/billing/transactions',
+    itemsKey: 'transactions',
+    filterKeys: ['status'],
+  })
   return (
-    <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="min-w-full text-left text-sm">
-        <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-          <tr>
-            <th className="px-4 py-3">Plan</th>
-            <th className="px-4 py-3">Price</th>
-            <th className="px-4 py-3">Stripe Price ID</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {plans.map((p) => (
-            <tr key={p.code} className="border-b border-line last:border-0">
-              <td className="px-4 py-3">
-                <p className="font-medium text-ink">{p.name}</p>
-                <p className="text-xs text-ink-muted">{p.code}</p>
-              </td>
-              <td className="px-4 py-3 text-ink-muted">
-                {p.priceAmount > 0
-                  ? `${formatPrice(p.priceAmount, p.currency)} ${intervalLabel(p.interval)}`
-                  : 'Free'}
-              </td>
-              <td className="px-4 py-3">
-                {p.stripePriceId ? (
-                  <code className="rounded bg-paper px-1.5 py-0.5 text-xs text-ink-muted">
-                    {p.stripePriceId}
-                  </code>
-                ) : (
-                  <span className="text-xs text-danger">Not set</span>
-                )}
-              </td>
-              <td className="px-4 py-3">
-                <Chip tone={p.active ? 'success' : 'neutral'}>
-                  {p.active ? 'Active' : 'Inactive'}
-                </Chip>
-              </td>
-              <td className="px-4 py-3">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-brand hover:underline"
-                    onClick={() => onEdit(p)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-danger hover:underline"
-                    onClick={() => onDelete(p.code)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      list={list}
+      columns={transactionColumns}
+      rowKey={(tx) => tx.id}
+      itemLabel="transactions"
+      searchPlaceholder="Search account, plan, invoice"
+      emptyMessage="No transactions recorded yet. They appear after Stripe processes a payment."
+      filters={
+        <FilterSelect
+          label="Status"
+          value={list.filters.status}
+          onChange={(v) => list.setFilter('status', v)}
+          options={[
+            { value: '', label: 'All statuses' },
+            { value: 'succeeded', label: 'Succeeded' },
+            { value: 'failed', label: 'Failed' },
+            { value: 'pending', label: 'Pending' },
+            { value: 'refunded', label: 'Refunded' },
+          ]}
+        />
+      }
+      actions={(tx) => [
+        {
+          label: 'View account',
+          icon: <EyeIcon weight="bold" />,
+          to: `/users/${tx.userId}`,
+        },
+        {
+          label: 'Copy invoice ID',
+          icon: <CopyIcon weight="bold" />,
+          hidden: !tx.stripeInvoiceId,
+          onSelect: () =>
+            void navigator.clipboard
+              .writeText(tx.stripeInvoiceId ?? '')
+              .then(() => toast.success('Invoice ID copied.')),
+        },
+      ]}
+    />
   )
 }
 
 // ——— Main page ———
 
+const TABS = ['plans', 'student', 'company', 'transactions'] as const
+
 export function AdminSubscriptionsPage() {
-  const [plans, setPlans] = useState<Plan[]>([])
-  const [studentRows, setStudentRows] = useState<Entitlement[]>([])
-  const [companyRows, setCompanyRows] = useState<Entitlement[]>([])
-  const [transactions, setTransactions] = useState<AdminTransaction[]>([])
-  const [stripeConfigured, setStripeConfigured] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<'plans' | 'student' | 'company' | 'transactions'>('plans')
+  const { ask, dialog: confirmDialog } = useConfirmDialog()
+  const [tab, setTab] = useUrlTab(TABS, 'plans')
+  const plans = usePaginatedList<Plan>({
+    queryKey: ['admin', 'plans'],
+    endpoint: '/admin/plans',
+    itemsKey: 'plans',
+    filterKeys: ['audience'],
+    enabled: tab === 'plans',
+  })
   const [editing, setEditing] = useState<Omit<
     Plan,
-    'createdAt' | 'updatedAt'
+    'createdAt' | 'updatedAt' | 'activeSubscribers'
   > | null>(null)
   const [isNewPlan, setIsNewPlan] = useState(false)
 
-  const load = useCallback(async () => {
-    try {
-      const [plansRes, student, company, txRes] = await Promise.all([
-        api<{ plans: Plan[] }>('/admin/plans'),
-        api<{ entitlements: Entitlement[]; stripeConfigured: boolean }>(
-          '/admin/billing/entitlements?flow=student',
-        ),
-        api<{ entitlements: Entitlement[]; stripeConfigured: boolean }>(
-          '/admin/billing/entitlements?flow=company',
-        ),
-        api<{ transactions: AdminTransaction[] }>('/admin/billing/transactions'),
-      ])
-      setPlans(plansRes.plans)
-      setStudentRows(student.entitlements)
-      setCompanyRows(company.entitlements)
-      setTransactions(txRes.transactions)
-      setStripeConfigured(student.stripeConfigured || company.stripeConfigured)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load subscriptions.',
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const load = plans.refresh
 
   function startCreate() {
     setEditing({ ...EMPTY_PLAN })
@@ -581,122 +782,89 @@ export function AdminSubscriptionsPage() {
     setIsNewPlan(false)
   }
 
-  async function deletePlan(code: string) {
-    if (!confirm(`Delete plan "${code}"? This cannot be undone.`)) return
-    try {
-      await api(`/admin/plans/${code}`, { method: 'DELETE' })
-      toast.success('Plan deleted.')
-      void load()
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not delete plan.',
-      )
-    }
+  function deletePlan(plan: Plan) {
+    ask({
+      title: `Delete plan “${plan.name}”?`,
+      description: 'This cannot be undone. Plans with subscribers cannot be deleted.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await api(`/admin/plans/${plan.code}`, { method: 'DELETE' })
+          toast.success('Plan deleted.')
+          await load()
+        } catch (err) {
+          toast.error(
+            err instanceof ApiError ? err.message : 'Could not delete plan.',
+          )
+        }
+      },
+    })
   }
 
-  const studentPlans = plans.filter((p) => p.audience === 'student')
-  const companyPlans = plans.filter((p) => p.audience === 'company')
-
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Subscriptions"
         description="Manage subscription plans and view entitlements from Stripe."
-        actions={
-          <Button type="button" variant="secondary" onClick={() => void load()}>
-            Refresh
-          </Button>
-        }
       />
 
-      {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <Tabs
+        label="Subscription sections"
+        active={tab}
+        onChange={(key) => setTab(key as (typeof TABS)[number])}
+        items={[
+          {
+            key: 'plans',
+            label: 'Plans',
+            count: tab === 'plans' ? plans.pagination?.total : undefined,
+          },
+          { key: 'student', label: 'Student subs' },
+          { key: 'company', label: 'Company subs' },
+          { key: 'transactions', label: 'Transactions' },
+        ]}
+      />
 
-      <p className="mt-4 text-sm text-ink-muted">
-        {stripeConfigured
-          ? 'Stripe is configured. Entitlement updates arrive via webhooks.'
-          : 'Stripe is not configured yet — set STRIPE_SECRET_KEY on the backend.'}
-      </p>
-
-      {/* Tab bar */}
-      <div className="mt-6 flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant={tab === 'plans' ? 'primary' : 'secondary'}
-          onClick={() => setTab('plans')}
-        >
-          Plans ({plans.length})
-        </Button>
-        <Button
-          type="button"
-          variant={tab === 'student' ? 'primary' : 'secondary'}
-          onClick={() => setTab('student')}
-        >
-          Student subs ({studentRows.length})
-        </Button>
-        <Button
-          type="button"
-          variant={tab === 'company' ? 'primary' : 'secondary'}
-          onClick={() => setTab('company')}
-        >
-          Company subs ({companyRows.length})
-        </Button>
-        <Button
-          type="button"
-          variant={tab === 'transactions' ? 'primary' : 'secondary'}
-          onClick={() => setTab('transactions')}
-        >
-          Transactions ({transactions.length})
-        </Button>
-      </div>
-
-      {/* Plans tab */}
       {tab === 'plans' ? (
-        <section className="mt-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-ink">
-              Subscription plans
-            </h2>
+        <DataTable
+          list={plans}
+          columns={planColumns}
+          rowKey={(p) => p.code}
+          itemLabel="plans"
+          searchPlaceholder="Search plan name, code or Stripe price"
+          emptyMessage="No plans yet. Create your first subscription plan."
+          filters={
+            <FilterSelect
+              label="Audience"
+              value={plans.filters.audience}
+              onChange={(v) => plans.setFilter('audience', v)}
+              options={[
+                { value: '', label: 'All audiences' },
+                { value: 'student', label: 'Student' },
+                { value: 'company', label: 'Company' },
+              ]}
+            />
+          }
+          toolbarActions={
             <Button type="button" onClick={startCreate}>
-              + New plan
+              <PlusIcon weight="bold" aria-hidden />
+              New plan
             </Button>
-          </div>
-
-          {studentPlans.length > 0 ? (
-            <>
-              <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-ink-muted">
-                Student plans
-              </h3>
-              <PlanTable
-                plans={studentPlans}
-                onEdit={startEdit}
-                onDelete={deletePlan}
-              />
-            </>
-          ) : null}
-
-          {companyPlans.length > 0 ? (
-            <>
-              <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-ink-muted">
-                Company plans
-              </h3>
-              <PlanTable
-                plans={companyPlans}
-                onEdit={startEdit}
-                onDelete={deletePlan}
-              />
-            </>
-          ) : null}
-
-          {plans.length === 0 ? (
-            <p className="mt-4 rounded-lg border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-ink-muted">
-              No plans yet. Create your first subscription plan above.
-            </p>
-          ) : null}
-        </section>
+          }
+          actions={(p) => [
+            {
+              label: 'Edit plan',
+              icon: <PencilSimpleIcon weight="bold" />,
+              onSelect: () => startEdit(p),
+            },
+            {
+              label: 'Delete plan',
+              icon: <TrashIcon weight="bold" />,
+              tone: 'danger',
+              onSelect: () => deletePlan(p),
+            },
+          ]}
+        />
       ) : null}
 
       {editing ? (
@@ -712,102 +880,36 @@ export function AdminSubscriptionsPage() {
         />
       ) : null}
 
-      {/* Student entitlements tab */}
       {tab === 'student' ? (
-        <section className="mt-6">
-          <h2 className="text-lg font-semibold text-ink">Student premium</h2>
-          <p className="mt-1 text-sm text-ink-muted">
-            Unlocks paid career resources. Under-18s need parent approval before
-            checkout.
+        <section>
+          <p className="mt-4 text-sm text-ink-muted">
+            Student premium unlocks paid career resources. Under-18s need parent
+            approval before checkout.
           </p>
-          <EntitlementTable
-            rows={studentRows}
-            empty="No student subscription records yet."
-          />
+          <EntitlementsTab key="student" flow="student" />
         </section>
       ) : null}
 
-      {/* Company entitlements tab */}
       {tab === 'company' ? (
-        <section className="mt-6">
-          <h2 className="text-lg font-semibold text-ink">
-            Company posting plans
-          </h2>
-          <p className="mt-1 text-sm text-ink-muted">
+        <section>
+          <p className="mt-4 text-sm text-ink-muted">
             Company subscription entitlements for project posting and talent
             access.
           </p>
-          <EntitlementTable
-            rows={companyRows}
-            empty="No company subscription records yet."
-          />
+          <EntitlementsTab key="company" flow="company" />
         </section>
       ) : null}
 
-      {/* Transactions tab */}
       {tab === 'transactions' ? (
-        <section className="mt-6">
-          <h2 className="text-lg font-semibold text-ink">Payment transactions</h2>
-          <p className="mt-1 text-sm text-ink-muted">
+        <section>
+          <p className="mt-4 text-sm text-ink-muted">
             All payments logged from Stripe webhook events.
           </p>
-          {transactions.length === 0 ? (
-            <p className="mt-4 rounded-lg border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-ink-muted">
-              No transactions recorded yet. They appear after Stripe processes a payment.
-            </p>
-          ) : (
-            <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                  <tr>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Account</th>
-                    <th className="px-4 py-3">Plan</th>
-                    <th className="px-4 py-3">Description</th>
-                    <th className="px-4 py-3">Amount</th>
-                    <th className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.map((tx) => (
-                    <tr key={tx.id} className="border-b border-line last:border-0">
-                      <td className="whitespace-nowrap px-4 py-3 text-ink-muted">
-                        {new Date(tx.createdAt).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-ink">@{tx.username}</p>
-                        <p className="break-all text-xs text-ink-muted">{tx.email}</p>
-                      </td>
-                      <td className="px-4 py-3 capitalize text-ink-muted">
-                        {planLabel(tx.planCode)}
-                      </td>
-                      <td className="px-4 py-3 text-ink">
-                        {tx.description}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink">
-                        {formatPrice(tx.amount, tx.currency)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Chip
-                          tone={
-                            tx.status === 'succeeded'
-                              ? 'success'
-                              : tx.status === 'failed'
-                                ? 'danger'
-                                : 'neutral'
-                          }
-                        >
-                          {tx.status}
-                        </Chip>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <TransactionsTab />
         </section>
       ) : null}
-    </AppShell>
+
+      {confirmDialog}
+    </>
   )
 }

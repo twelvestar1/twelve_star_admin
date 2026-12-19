@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AppShell } from '../../components/layout/AppShell'
-import { Button } from '../../components/ui/Button'
+import { Link } from 'react-router-dom'
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowSquareOutIcon,
+  EyeIcon,
+  GlobeXIcon,
+  ProhibitIcon,
+} from '@phosphor-icons/react'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { Input } from '../../components/ui/Input'
+import {
+  CellStack,
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { toast } from '../../components/ui/Toast'
+import { APP_CONFIG } from '../../config/app'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type CareerRow = {
   userId: string
@@ -20,39 +34,53 @@ type CareerRow = {
   publicSuspended: boolean
   headline: string | null
   userStatus: string
+  updatedAt?: string
   emailRedacted?: boolean
+}
+
+function visibilityChip(p: CareerRow) {
+  if (p.publicSuspended) return <Chip tone="danger">Suspended</Chip>
+  if (!p.isPublic) return <Chip tone="neutral">Private</Chip>
+  return p.publicParentApproved ? (
+    <Chip tone="success">Public opt-in</Chip>
+  ) : (
+    <Chip tone="waiting">Awaiting parent</Chip>
+  )
 }
 
 export function AdminCareerPage() {
   const { can } = useAuth()
-  const [q, setQ] = useState('')
-  const [profiles, setProfiles] = useState<CareerRow[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
   const canSuspendCareer = can('career.suspend')
   const canUnpublish = can('career.unpublish')
 
-  const load = useCallback(async () => {
-    try {
-      const data = await api<{ profiles: CareerRow[] }>(
-        `/admin/career${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
-      )
-      setProfiles(data.profiles)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load career profiles.',
-      )
-    }
-  }, [q])
+  const profiles = usePaginatedList<CareerRow>({
+    queryKey: ['admin', 'career'],
+    endpoint: '/admin/career',
+    itemsKey: 'profiles',
+    filterKeys: ['visibility'],
+  })
 
-  useEffect(() => {
-    const t = window.setTimeout(() => void load(), 200)
-    return () => window.clearTimeout(t)
-  }, [load])
+  function patchProfile(
+    row: CareerRow,
+    body: Record<string, unknown>,
+    success: { title: string; message: string },
+  ) {
+    return async (reason?: string) => {
+      try {
+        await api(`/admin/career/${row.userId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ ...body, reason: reason! }),
+        })
+        toast.success(success)
+        await profiles.refresh()
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError ? err.message : 'Could not update profile.',
+        )
+      }
+    }
+  }
 
   function suspend(row: CareerRow, nextSuspend: boolean) {
     ask({
@@ -72,40 +100,21 @@ export function AdminCareerPage() {
         helperText: 'Required for the audit log.',
         required: true,
       },
-      onConfirm: async (reason) => {
-        setBusyId(row.userId)
-        try {
-          await api(`/admin/career/${row.userId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              publicSuspended: nextSuspend,
-              reason: reason!,
-            }),
-          })
-          toast.success({
-            title: nextSuspend ? 'Profile suspended' : 'Profile restored',
-            message: `${row.displayName}’s public career visibility was updated.`,
-          })
-          await load()
-        } catch (err) {
-          const message =
-            err instanceof ApiError
-              ? err.message
-              : 'Could not update profile.'
-          setError(message)
-          toast.error(message)
-        } finally {
-          setBusyId(null)
-        }
-      },
+      onConfirm: patchProfile(
+        row,
+        { publicSuspended: nextSuspend },
+        {
+          title: nextSuspend ? 'Profile suspended' : 'Profile restored',
+          message: `${row.displayName}’s public career visibility was updated.`,
+        },
+      ),
     })
   }
 
   function removePublic(row: CareerRow) {
     ask({
       title: `Remove ${row.displayName} from public?`,
-      description:
-        'This turns off public visibility and suspends the profile.',
+      description: 'This turns off public visibility and suspends the profile.',
       confirmLabel: 'Remove public',
       tone: 'danger',
       reason: {
@@ -114,157 +123,132 @@ export function AdminCareerPage() {
         helperText: 'Required for the audit log.',
         required: true,
       },
-      onConfirm: async (reason) => {
-        setBusyId(row.userId)
-        try {
-          await api(`/admin/career/${row.userId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              isPublic: false,
-              publicSuspended: true,
-              reason: reason!,
-            }),
-          })
-          toast.success({
-            title: 'Removed from public',
-            message: `${row.displayName}’s career page is no longer public.`,
-          })
-          await load()
-        } catch (err) {
-          const message =
-            err instanceof ApiError
-              ? err.message
-              : 'Could not remove profile.'
-          setError(message)
-          toast.error(message)
-        } finally {
-          setBusyId(null)
-        }
-      },
+      onConfirm: patchProfile(
+        row,
+        { isPublic: false, publicSuspended: true },
+        {
+          title: 'Removed from public',
+          message: `${row.displayName}’s career page is no longer public.`,
+        },
+      ),
     })
   }
 
+  const columns: Column<CareerRow>[] = [
+    {
+      key: 'student',
+      header: 'Student',
+      cell: (p) => (
+        <CellStack
+          primary={
+            <Link to={`/users/${p.userId}`} className="hover:underline">
+              {p.displayName || `@${p.username}`}
+            </Link>
+          }
+          secondary={[`@${p.username}`, p.email].filter(Boolean).join(' · ')}
+        />
+      ),
+    },
+    {
+      key: 'headline',
+      header: 'Headline',
+      hideBelow: 'lg',
+      cell: (p) => <ExpandableText text={p.headline} />,
+    },
+    {
+      key: 'slug',
+      header: 'Public URL',
+      hideBelow: 'md',
+      cell: (p) => (
+        <span className="whitespace-nowrap text-ink-muted">/career/{p.publicSlug}</span>
+      ),
+    },
+    {
+      key: 'visibility',
+      header: 'Visibility',
+      cell: (p) => visibilityChip(p),
+    },
+    {
+      key: 'account',
+      header: 'Account',
+      hideBelow: 'md',
+      cell: (p) => (
+        <Chip tone={p.userStatus === 'active' ? 'success' : 'danger'}>
+          {p.userStatus}
+        </Chip>
+      ),
+    },
+    {
+      key: 'updated',
+      header: 'Updated',
+      className: 'whitespace-nowrap',
+      hideBelow: 'lg',
+      cell: (p) => <span className="text-ink-muted">{formatDate(p.updatedAt)}</span>,
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Career profiles"
         description="Suspend or remove public career-page entries. Actions are audit-logged."
       />
 
-      <div className="mt-6 max-w-md">
-        <Input
-          label="Search"
-          name="q"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Username, name, or slug"
-        />
-      </div>
-
-      {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            <tr>
-              <th className="px-4 py-3">Student</th>
-              <th className="px-4 py-3">Slug</th>
-              <th className="px-4 py-3">Visibility</th>
-              <th className="px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {profiles.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={4}
-                  className="px-4 py-8 text-center text-ink-muted"
-                >
-                  No student profiles match.
-                </td>
-              </tr>
-            ) : (
-              profiles.map((p) => (
-                <tr key={p.userId} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-ink">{p.displayName}</p>
-                    <p className="text-ink-muted">
-                      @{p.username}
-                      {p.email ? ` · ${p.email}` : ''}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">/{p.publicSlug}</td>
-                  <td className="px-4 py-3">
-                    <Chip
-                      tone={
-                        p.publicSuspended
-                          ? 'danger'
-                          : p.isPublic
-                            ? 'success'
-                            : 'neutral'
-                      }
-                    >
-                      {p.publicSuspended
-                        ? 'Suspended'
-                        : p.isPublic
-                          ? p.publicParentApproved
-                            ? 'Public opt-in'
-                            : 'Awaiting parent'
-                          : 'Private'}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      {canSuspendCareer ? (
-                        p.publicSuspended ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="!min-h-9 !px-3 !text-sm"
-                            disabled={busyId === p.userId}
-                            onClick={() => suspend(p, false)}
-                          >
-                            Restore
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="!min-h-9 !px-3 !text-sm"
-                            disabled={busyId === p.userId}
-                            onClick={() => suspend(p, true)}
-                          >
-                            Suspend
-                          </Button>
-                        )
-                      ) : null}
-                      {canUnpublish ? (
-                        <Button
-                          type="button"
-                          variant="danger"
-                          className="!min-h-9 !px-3 !text-sm"
-                          disabled={busyId === p.userId}
-                          onClick={() => removePublic(p)}
-                        >
-                          Remove public
-                        </Button>
-                      ) : null}
-                      {!canSuspendCareer && !canUnpublish ? (
-                        <span className="text-xs text-ink-muted">View only</span>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        list={profiles}
+        columns={columns}
+        rowKey={(p) => p.userId}
+        itemLabel="profiles"
+        searchPlaceholder="Search username, name or slug"
+        emptyMessage="No student profiles yet."
+        filters={
+          <FilterSelect
+            label="Visibility"
+            value={profiles.filters.visibility}
+            onChange={(v) => profiles.setFilter('visibility', v)}
+            options={[
+              { value: '', label: 'All' },
+              { value: 'public', label: 'Public' },
+              { value: 'private', label: 'Private' },
+              { value: 'suspended', label: 'Suspended' },
+            ]}
+          />
+        }
+        actions={(p) => [
+          {
+            label: 'View student',
+            icon: <EyeIcon weight="bold" />,
+            to: `/users/${p.userId}`,
+          },
+          {
+            label: 'Open public page',
+            icon: <ArrowSquareOutIcon weight="bold" />,
+            href: `${APP_CONFIG.mainAppUrl}/career/${p.publicSlug}`,
+            hidden: !p.isPublic || p.publicSuspended,
+          },
+          {
+            label: 'Restore',
+            icon: <ArrowCounterClockwiseIcon weight="bold" />,
+            hidden: !canSuspendCareer || !p.publicSuspended,
+            onSelect: () => suspend(p, false),
+          },
+          {
+            label: 'Suspend',
+            icon: <ProhibitIcon weight="bold" />,
+            tone: 'danger',
+            hidden: !canSuspendCareer || p.publicSuspended,
+            onSelect: () => suspend(p, true),
+          },
+          {
+            label: 'Remove from public',
+            icon: <GlobeXIcon weight="bold" />,
+            tone: 'danger',
+            hidden: !canUnpublish || (!p.isPublic && p.publicSuspended),
+            onSelect: () => removePublic(p),
+          },
+        ]}
+      />
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }

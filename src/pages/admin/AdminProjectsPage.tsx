@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AppShell } from '../../components/layout/AppShell'
-import { Button } from '../../components/ui/Button'
+import {
+  BuildingsIcon,
+  EyeSlashIcon,
+  RocketLaunchIcon,
+  TrashIcon,
+} from '@phosphor-icons/react'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { Input } from '../../components/ui/Input'
+import {
+  CellStack,
+  DataTable,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
-import { Select } from '../../components/ui/Select'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type ProjectRow = {
   id: string
@@ -21,6 +30,7 @@ type ProjectRow = {
   companyId: string
   companyName: string
   companyUsername: string
+  createdAt?: string
   updatedAt: string
 }
 
@@ -40,33 +50,13 @@ function statusTone(status: string) {
 }
 
 export function AdminProjectsPage() {
-  const [projects, setProjects] = useState<ProjectRow[]>([])
-  const [statusFilter, setStatusFilter] = useState('')
-  const [q, setQ] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
-
-  const load = useCallback(async () => {
-    try {
-      const params = new URLSearchParams()
-      if (statusFilter) params.set('status', statusFilter)
-      if (q.trim()) params.set('q', q.trim())
-      const qs = params.toString()
-      const res = await api<{ projects: ProjectRow[] }>(
-        `/admin/projects${qs ? `?${qs}` : ''}`,
-      )
-      setProjects(res.projects)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load projects.',
-      )
-    }
-  }, [statusFilter, q])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const projects = usePaginatedList<ProjectRow>({
+    queryKey: ['admin', 'projects'],
+    endpoint: '/admin/projects',
+    itemsKey: 'projects',
+    filterKeys: ['status'],
+  })
 
   function setStatus(project: ProjectRow, status: string, label: string) {
     ask({
@@ -82,13 +72,10 @@ export function AdminProjectsPage() {
         try {
           await api(`/admin/projects/${project.id}`, {
             method: 'PATCH',
-            body: JSON.stringify({
-              status,
-              reason: reason || undefined,
-            }),
+            body: JSON.stringify({ status, reason: reason || undefined }),
           })
           toast.success(`Project marked as ${status}.`)
-          await load()
+          await projects.refresh()
         } catch (err) {
           toast.error(
             err instanceof ApiError ? err.message : 'Could not update project.',
@@ -98,139 +85,119 @@ export function AdminProjectsPage() {
     })
   }
 
+  const columns: Column<ProjectRow>[] = [
+    {
+      key: 'project',
+      header: 'Project',
+      cell: (p) => <CellStack primary={p.title} secondary={p.field} />,
+    },
+    {
+      key: 'company',
+      header: 'Company',
+      cell: (p) => (
+        <CellStack
+          primary={
+            <Link
+              to={`/companies/${p.companyId}`}
+              className="text-brand hover:underline"
+            >
+              {p.companyName}
+            </Link>
+          }
+          secondary={`@${p.companyUsername}`}
+        />
+      ),
+    },
+    {
+      key: 'pay',
+      header: 'Pay',
+      cell: (p) => (
+        <span className="text-ink-muted">
+          {p.isPaid ? `Paid (${p.currency ?? 'USD'})` : 'Unpaid'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (p) => <Chip tone={statusTone(p.status)}>{p.status.replace(/_/g, ' ')}</Chip>,
+    },
+    {
+      key: 'deadline',
+      header: 'Deadline',
+      className: 'whitespace-nowrap',
+      hideBelow: 'md',
+      cell: (p) => <span className="text-ink-muted">{formatDate(p.deadline)}</span>,
+    },
+    {
+      key: 'updated',
+      header: 'Updated',
+      className: 'whitespace-nowrap',
+      hideBelow: 'lg',
+      cell: (p) => (
+        <span className="text-ink-muted">{formatDate(p.updatedAt, true)}</span>
+      ),
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Projects"
         description="Review and manage all company projects across the platform."
       />
 
-      {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="mt-6 flex flex-wrap items-end gap-3">
-        <div className="min-w-[12rem] flex-1">
-          <Input
-            label="Search"
-            hideLabel
-            placeholder="Title, company, or field"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+      <DataTable
+        list={projects}
+        columns={columns}
+        rowKey={(p) => p.id}
+        itemLabel="projects"
+        searchPlaceholder="Search title, company or field"
+        emptyMessage="No projects yet."
+        filters={
+          <FilterSelect
+            label="Status"
+            value={projects.filters.status}
+            onChange={(v) => projects.setFilter('status', v)}
+            options={[
+              { value: '', label: 'All statuses' },
+              { value: 'published', label: 'Published' },
+              { value: 'draft', label: 'Draft' },
+              { value: 'pending_review', label: 'Pending review' },
+              { value: 'hidden', label: 'Hidden' },
+              { value: 'removed', label: 'Removed' },
+            ]}
           />
-        </div>
-        <Select
-          label="Status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          options={[
-            { value: '', label: 'All statuses' },
-            { value: 'published', label: 'Published' },
-            { value: 'draft', label: 'Draft' },
-            { value: 'pending_review', label: 'Pending review' },
-            { value: 'hidden', label: 'Hidden' },
-            { value: 'removed', label: 'Removed' },
-          ]}
-        />
-        <Button type="button" variant="secondary" onClick={() => void load()}>
-          Refresh
-        </Button>
-      </div>
-
-      <div className="mt-6 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            <tr>
-              <th className="px-4 py-3">Project</th>
-              <th className="px-4 py-3">Company</th>
-              <th className="px-4 py-3">Pay</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {projects.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-8 text-center text-ink-muted"
-                >
-                  No projects match these filters.
-                </td>
-              </tr>
-            ) : (
-              projects.map((p) => (
-                <tr key={p.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-ink">{p.title}</p>
-                    <p className="text-xs text-ink-muted">
-                      {p.field}
-                      {p.deadline
-                        ? ` · Due ${new Date(p.deadline).toLocaleDateString()}`
-                        : ''}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link
-                      to={`/companies/${p.companyId}`}
-                      className="font-medium text-brand hover:underline"
-                    >
-                      {p.companyName}
-                    </Link>
-                    <p className="text-xs text-ink-muted">
-                      @{p.companyUsername}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {p.isPaid ? `Paid (${p.currency ?? 'USD'})` : 'Unpaid'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Chip tone={statusTone(p.status)}>{p.status}</Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      {p.status !== 'published' ? (
-                        <Button
-                          type="button"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() =>
-                            setStatus(p, 'published', 'Publish')
-                          }
-                        >
-                          Publish
-                        </Button>
-                      ) : null}
-                      {p.status === 'published' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => setStatus(p, 'hidden', 'Hide')}
-                        >
-                          Hide
-                        </Button>
-                      ) : null}
-                      {p.status !== 'removed' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => setStatus(p, 'removed', 'Remove')}
-                        >
-                          Remove
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+        }
+        actions={(p) => [
+          {
+            label: 'View company',
+            icon: <BuildingsIcon weight="bold" />,
+            to: `/companies/${p.companyId}`,
+          },
+          {
+            label: 'Publish',
+            icon: <RocketLaunchIcon weight="bold" />,
+            hidden: p.status === 'published',
+            onSelect: () => setStatus(p, 'published', 'Publish'),
+          },
+          {
+            label: 'Hide',
+            icon: <EyeSlashIcon weight="bold" />,
+            tone: 'danger',
+            hidden: p.status !== 'published',
+            onSelect: () => setStatus(p, 'hidden', 'Hide'),
+          },
+          {
+            label: 'Remove',
+            icon: <TrashIcon weight="bold" />,
+            tone: 'danger',
+            hidden: p.status === 'removed',
+            onSelect: () => setStatus(p, 'removed', 'Remove'),
+          },
+        ]}
+      />
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }

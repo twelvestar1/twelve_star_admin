@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { AppShell } from '../../components/layout/AppShell'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  ArrowSquareOutIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@phosphor-icons/react'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import {
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
@@ -17,6 +29,7 @@ import {
   validateProfileImage,
 } from '../../lib/localFiles'
 import { uploadAdminImage } from '../../lib/media'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type Spotlight = {
   id: string
@@ -27,6 +40,8 @@ type Spotlight = {
   active: boolean
   sortOrder: number
   audience: 'student' | 'all'
+  startsAt?: string | null
+  endsAt?: string | null
 }
 
 type SpotlightForm = {
@@ -51,8 +66,12 @@ const emptyForm: SpotlightForm = {
 
 export function AdminSpotlightsPage() {
   const { ask, dialog } = useConfirmDialog()
-  const [rows, setRows] = useState<Spotlight[]>([])
-  const [loading, setLoading] = useState(true)
+  const list = usePaginatedList<Spotlight>({
+    queryKey: ['admin', 'spotlights'],
+    endpoint: '/admin/spotlights',
+    itemsKey: 'spotlights',
+    filterKeys: ['active', 'audience'],
+  })
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -62,23 +81,7 @@ export function AdminSpotlightsPage() {
   const pendingPreviewRef = useRef<string | null>(null)
   pendingPreviewRef.current = pendingPreview
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await api<{ spotlights: Spotlight[] }>('/admin/spotlights')
-      setRows(res.spotlights)
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not load spotlights.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const load = list.refresh
 
   useEffect(() => {
     return () => revokePreviewUrl(pendingPreviewRef.current)
@@ -197,110 +200,151 @@ export function AdminSpotlightsPage() {
     })
   }
 
+  const columns: Column<Spotlight>[] = [
+    {
+      key: 'spotlight',
+      header: 'Spotlight',
+      className: 'min-w-[18rem]',
+      cell: (row) => (
+        <div className="flex items-start gap-3">
+          <img
+            src={row.imageUrl}
+            alt=""
+            loading="lazy"
+            className="h-12 w-10 shrink-0 rounded-md border border-line object-cover"
+          />
+          <div className="min-w-0">
+            <p className="font-semibold text-ink">{row.title}</p>
+            <ExpandableText
+              text={row.description || null}
+              className="text-xs"
+            />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'audience',
+      header: 'Audience',
+      cell: (row) => (
+        <span className="text-ink-muted">
+          {row.audience === 'all' ? 'Everyone' : 'Students'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (row) => (
+        <Chip tone={row.active ? 'success' : 'neutral'}>
+          {row.active ? 'Active' : 'Off'}
+        </Chip>
+      ),
+    },
+    {
+      key: 'schedule',
+      header: 'Schedule',
+      hideBelow: 'lg',
+      className: 'whitespace-nowrap',
+      cell: (row) =>
+        row.startsAt || row.endsAt ? (
+          <span className="text-ink-muted">
+            {formatDate(row.startsAt)} → {formatDate(row.endsAt)}
+          </span>
+        ) : (
+          <span className="text-ink-subtle">Always on</span>
+        ),
+    },
+    {
+      key: 'order',
+      header: 'Order',
+      className: 'text-right tabular-nums',
+      cell: (row) => <span className="text-ink-muted">{row.sortOrder}</span>,
+    },
+    {
+      key: 'link',
+      header: 'Link',
+      hideBelow: 'md',
+      cell: (row) =>
+        row.linkUrl ? (
+          <span className="block max-w-[12rem] truncate text-xs text-brand">
+            {row.linkUrl}
+          </span>
+        ) : (
+          <span className="text-xs text-ink-subtle">—</span>
+        ),
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       {dialog}
       <PageHeader
         title="Spotlights"
         description="Promoted books, tips, and useful links on the student home feed."
-        actions={
-          <Button type="button" onClick={startCreate}>
+      />
+
+      <DataTable
+        list={list}
+        columns={columns}
+        rowKey={(row) => row.id}
+        itemLabel="spotlights"
+        searchPlaceholder="Search title or description"
+        emptyMessage="None yet — create one to appear on the student home."
+        filters={
+          <>
+            <FilterSelect
+              label="Status"
+              value={list.filters.active}
+              onChange={(v) => list.setFilter('active', v)}
+              options={[
+                { value: '', label: 'All' },
+                { value: 'true', label: 'Active' },
+                { value: 'false', label: 'Off' },
+              ]}
+            />
+            <FilterSelect
+              label="Audience"
+              value={list.filters.audience}
+              onChange={(v) => list.setFilter('audience', v)}
+              options={[
+                { value: '', label: 'All audiences' },
+                { value: 'student', label: 'Students' },
+                { value: 'all', label: 'Everyone' },
+              ]}
+            />
+          </>
+        }
+        toolbarActions={
+          <Button
+            type="button"
+            className="!min-h-10 !px-4 !text-sm"
+            onClick={startCreate}
+          >
+            <PlusIcon className="h-4 w-4" weight="bold" />
             New spotlight
           </Button>
         }
+        actions={(row) => [
+          {
+            label: 'Edit',
+            icon: <PencilSimpleIcon weight="bold" />,
+            onSelect: () => startEdit(row),
+          },
+          {
+            label: 'Open link',
+            icon: <ArrowSquareOutIcon weight="bold" />,
+            href: row.linkUrl && /^https?:\/\//i.test(row.linkUrl) ? row.linkUrl : undefined,
+            hidden: !row.linkUrl || !/^https?:\/\//i.test(row.linkUrl),
+          },
+          {
+            label: 'Delete',
+            icon: <TrashIcon weight="bold" />,
+            tone: 'danger',
+            onSelect: () => requestDelete(row),
+          },
+        ]}
       />
-
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold text-ink">All spotlights</h2>
-        {loading ? (
-          <p className="mt-4 text-ink-muted">Loading…</p>
-        ) : rows.length === 0 ? (
-          <p className="mt-4 rounded-lg border border-dashed border-line bg-surface px-4 py-8 text-center text-sm text-ink-muted">
-            None yet — create one to appear on the student home.
-          </p>
-        ) : (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
-            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-line bg-paper/60 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="px-4 py-3">Spotlight</th>
-                  <th className="px-4 py-3">Audience</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Order</th>
-                  <th className="px-4 py-3">Link</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="transition-colors hover:bg-paper/40"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={row.imageUrl}
-                          alt=""
-                          className="h-12 w-10 shrink-0 rounded-md border border-line object-cover"
-                        />
-                        <div className="min-w-0 max-w-xs">
-                          <p className="truncate font-semibold text-ink">
-                            {row.title}
-                          </p>
-                          <p className="line-clamp-1 text-xs text-ink-muted">
-                            {row.description || 'No description'}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 capitalize text-ink-muted">
-                      {row.audience}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Chip tone={row.active ? 'success' : 'neutral'}>
-                        {row.active ? 'Active' : 'Off'}
-                      </Chip>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums text-ink-muted">
-                      {row.sortOrder}
-                    </td>
-                    <td className="px-4 py-3">
-                      {row.linkUrl ? (
-                        <span className="block max-w-[160px] truncate text-xs text-brand">
-                          {row.linkUrl}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-ink-subtle">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center justify-end gap-3">
-                        <Button
-                          type="button"
-                          variant="tertiary"
-                          className="!min-h-8 !px-0 !text-sm"
-                          onClick={() => startEdit(row)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="tertiary"
-                          className="!min-h-8 !px-0 !text-sm text-danger"
-                          onClick={() => requestDelete(row)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
 
       <SlideOver
         open={drawerOpen}
@@ -414,6 +458,6 @@ export function AdminSpotlightsPage() {
           />
         </form>
       </SlideOver>
-    </AppShell>
+    </>
   )
 }

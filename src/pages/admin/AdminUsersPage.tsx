@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AppShell } from '../../components/layout/AppShell'
-import { Button } from '../../components/ui/Button'
+import {
+  ArrowCounterClockwiseIcon,
+  CheckCircleIcon,
+  EyeIcon,
+  ProhibitIcon,
+  XCircleIcon,
+} from '@phosphor-icons/react'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { Input } from '../../components/ui/Input'
+import {
+  CellStack,
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
-import { Select } from '../../components/ui/Select'
+import { Tabs, useUrlTab } from '../../components/ui/Tabs'
 import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import { roleLabel, type UserRole } from '../../lib/roles'
-import { formatDateTime } from '../../lib/dates'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type AdminUser = {
   id: string
@@ -20,6 +31,8 @@ type AdminUser = {
   role: UserRole
   status: 'active' | 'suspended' | string
   email_verified_at: string | null
+  twoFaEnabled?: boolean
+  deletionDueAt?: string | null
   created_at: string
   emailRedacted?: boolean
 }
@@ -30,33 +43,42 @@ type ParentUnlinkRequest = {
   studentDisplayName?: string | null
   studentUsername?: string | null
   studentEmail?: string | null
-  displayName?: string | null
-  username?: string | null
-  email?: string | null
   parentId?: string
   parentUsername?: string | null
   parentEmail?: string | null
   reason?: string | null
   status: 'pending' | 'approved' | 'declined' | string
+  reviewNote?: string | null
+  reviewedAt?: string | null
   createdAt: string
 }
 
-type UsersTab = 'users' | 'unlink-requests'
+const TABS = ['users', 'unlink-requests'] as const
+
+function userStatusChip(status: string) {
+  switch (status) {
+    case 'active':
+      return <Chip tone="success">Active</Chip>
+    case 'suspended':
+      return <Chip tone="danger">Suspended</Chip>
+    case 'pending_deletion':
+      return <Chip tone="waiting">Pending deletion</Chip>
+    case 'deleted':
+      return <Chip tone="neutral">Deleted</Chip>
+    default:
+      return <Chip tone="neutral">{status}</Chip>
+  }
+}
+
+function requestStatusChip(status: string) {
+  if (status === 'approved') return <Chip tone="success">Approved</Chip>
+  if (status === 'declined') return <Chip tone="danger">Declined</Chip>
+  return <Chip tone="waiting">Pending</Chip>
+}
 
 export function AdminUsersPage() {
   const { can } = useAuth()
-  const [activeTab, setActiveTab] = useState<UsersTab>('users')
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [q, setQ] = useState('')
-  const [role, setRole] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [unlinkRequests, setUnlinkRequests] = useState<ParentUnlinkRequest[]>(
-    [],
-  )
-  const [unlinkLoading, setUnlinkLoading] = useState(false)
-  const [unlinkError, setUnlinkError] = useState<string | null>(null)
-  const [decidingId, setDecidingId] = useState<string | null>(null)
+  const [tab, setTab] = useUrlTab(TABS, 'users')
   const { ask, dialog: confirmDialog } = useConfirmDialog()
   const canSuspend = can([
     'users.suspend',
@@ -64,60 +86,72 @@ export function AdminUsersPage() {
     'parents.suspend',
     'companies.suspend',
   ])
-  const canEditUsers = can([
+  const canDecideUnlink = can([
     'users.suspend',
     'students.suspend',
     'parents.suspend',
   ])
-  const pendingUnlinkCount = unlinkRequests.filter(
-    (r) => r.status === 'pending',
-  ).length
 
-  const load = useCallback(async () => {
-    try {
-      const params = new URLSearchParams()
-      if (q.trim()) params.set('q', q.trim())
-      if (role) params.set('role', role)
-      const qs = params.toString()
-      const data = await api<{ users: AdminUser[] }>(
-        `/admin/users${qs ? `?${qs}` : ''}`,
-      )
-      setUsers(data.users)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load users.',
-      )
-    }
-  }, [q, role])
+  const users = usePaginatedList<AdminUser>({
+    queryKey: ['admin', 'users'],
+    endpoint: '/admin/users',
+    itemsKey: 'users',
+    filterKeys: ['role', 'status'],
+    enabled: tab === 'users',
+  })
 
-  const loadUnlinkRequests = useCallback(async () => {
-    setUnlinkLoading(true)
-    try {
-      const data = await api<{ requests: ParentUnlinkRequest[] }>(
-        '/admin/parent-unlink-requests',
-      )
-      setUnlinkRequests(data.requests ?? [])
-      setUnlinkError(null)
-    } catch (err) {
-      setUnlinkError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load guardian removal requests.',
-      )
-    } finally {
-      setUnlinkLoading(false)
-    }
-  }, [])
+  const requests = usePaginatedList<ParentUnlinkRequest>({
+    queryKey: ['admin', 'parent-unlink-requests'],
+    endpoint: '/admin/parent-unlink-requests',
+    itemsKey: 'requests',
+    filterKeys: ['status'],
+    paramPrefix: 'r.',
+  })
+  const pendingCount =
+    typeof requests.raw?.pendingCount === 'number'
+      ? requests.raw.pendingCount
+      : requests.items.filter((r) => r.status === 'pending').length
 
-  useEffect(() => {
-    const t = window.setTimeout(() => void load(), 200)
-    return () => window.clearTimeout(t)
-  }, [load])
-
-  useEffect(() => {
-    void loadUnlinkRequests()
-  }, [loadUnlinkRequests])
+  function setStatus(user: AdminUser, status: 'active' | 'suspended') {
+    ask({
+      title:
+        status === 'suspended'
+          ? `Suspend @${user.username}?`
+          : `Reactivate @${user.username}?`,
+      description:
+        status === 'suspended'
+          ? 'They will be signed out and blocked from logging in until reactivated.'
+          : 'They will be able to sign in again.',
+      confirmLabel: status === 'suspended' ? 'Suspend' : 'Reactivate',
+      tone: status === 'suspended' ? 'danger' : 'primary',
+      reason: {
+        label: 'Reason',
+        placeholder:
+          status === 'suspended'
+            ? 'Why is this account being suspended?'
+            : 'Why is this account being reactivated?',
+        helperText: 'Stored in the audit log for other staff.',
+        required: status === 'suspended',
+      },
+      onConfirm: async (reason) => {
+        try {
+          await api(`/admin/users/${user.id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status, reason: reason || undefined }),
+          })
+          toast.success({
+            title: status === 'suspended' ? 'User suspended' : 'User reactivated',
+            message: `@${user.username} is now ${status}.`,
+          })
+          await users.refresh()
+        } catch (err) {
+          toast.error(
+            err instanceof ApiError ? err.message : 'Could not update user.',
+          )
+        }
+      },
+    })
+  }
 
   function decideUnlinkRequest(
     req: ParentUnlinkRequest,
@@ -125,10 +159,9 @@ export function AdminUsersPage() {
   ) {
     const studentLabel =
       req.studentDisplayName ||
-      req.displayName ||
-      (req.studentUsername || req.username
-        ? `@${req.studentUsername || req.username}`
-        : req.studentEmail || req.email || 'this student')
+      (req.studentUsername
+        ? `@${req.studentUsername}`
+        : req.studentEmail || 'this student')
     const guardianLabel = req.parentUsername
       ? `@${req.parentUsername}`
       : req.parentEmail || 'this guardian'
@@ -154,395 +187,291 @@ export function AdminUsersPage() {
         decision === 'approve' ? 'Approve & unlink' : 'Decline request',
       tone: decision === 'approve' ? 'danger' : 'primary',
       onConfirm: async () => {
-        setDecidingId(req.id)
         try {
           await api(`/admin/parent-unlink-requests/${req.id}/decision`, {
             method: 'POST',
             body: JSON.stringify({ decision }),
           })
-          const nextStatus = decision === 'approve' ? 'approved' : 'declined'
-          setUnlinkRequests((prev) =>
-            prev.map((item) =>
-              item.id === req.id ? { ...item, status: nextStatus } : item,
-            ),
-          )
           toast.success(
             decision === 'approve'
               ? 'Guardian unlinked and request approved.'
               : 'Guardian removal request declined.',
           )
+          await requests.refresh()
         } catch (err) {
-          const message =
+          toast.error(
             err instanceof ApiError
               ? err.message
-              : 'Could not process guardian removal request.'
-          setUnlinkError(message)
-          toast.error(message)
-        } finally {
-          setDecidingId(null)
+              : 'Could not process guardian removal request.',
+          )
         }
       },
     })
   }
 
-  function setStatus(user: AdminUser, status: 'active' | 'suspended') {
-    ask({
-      title:
-        status === 'suspended'
-          ? `Suspend @${user.username}?`
-          : `Reactivate @${user.username}?`,
-      description:
-        status === 'suspended'
-          ? 'They will be signed out and blocked from logging in until reactivated.'
-          : 'They will be able to sign in again.',
-      confirmLabel: status === 'suspended' ? 'Suspend' : 'Reactivate',
-      tone: status === 'suspended' ? 'danger' : 'primary',
-      reason: {
-        label: 'Reason',
-        placeholder:
-          status === 'suspended'
-            ? 'Why is this account being suspended?'
-            : 'Why is this account being reactivated?',
-        helperText: 'Stored in the audit log for other staff.',
-        required: status === 'suspended',
-      },
-      onConfirm: async (reason) => {
-        setBusyId(user.id)
-        try {
-          await api(`/admin/users/${user.id}/status`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              status,
-              reason: reason || undefined,
-            }),
-          })
-          toast.success({
-            title: status === 'suspended' ? 'User suspended' : 'User reactivated',
-            message: `@${user.username} is now ${status}.`,
-          })
-          await load()
-        } catch (err) {
-          const message =
-            err instanceof ApiError ? err.message : 'Could not update user.'
-          setError(message)
-          toast.error(message)
-        } finally {
-          setBusyId(null)
-        }
-      },
-    })
-  }
+  const userColumns: Column<AdminUser>[] = [
+    {
+      key: 'user',
+      header: 'User',
+      cell: (u) => (
+        <CellStack
+          primary={
+            <Link to={`/users/${u.id}`} className="hover:underline">
+              @{u.username}
+            </Link>
+          }
+          secondary={u.emailRedacted || !u.email ? 'Email hidden' : u.email}
+        />
+      ),
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      cell: (u) => <span className="text-ink-muted">{roleLabel(u.role)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (u) => (
+        <div className="space-y-1">
+          {userStatusChip(u.status)}
+          {u.deletionDueAt ? (
+            <p className="text-xs text-warning">
+              Deletes {formatDate(u.deletionDueAt)}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'verified',
+      header: 'Email verified',
+      hideBelow: 'md',
+      cell: (u) =>
+        u.emailRedacted ? (
+          <span className="text-ink-subtle">—</span>
+        ) : u.email_verified_at ? (
+          <span className="text-ink-muted">{formatDate(u.email_verified_at)}</span>
+        ) : (
+          <Chip tone="waiting">Not verified</Chip>
+        ),
+    },
+    {
+      key: 'twofa',
+      header: '2FA',
+      hideBelow: 'lg',
+      cell: (u) =>
+        u.twoFaEnabled == null ? (
+          <span className="text-ink-subtle">—</span>
+        ) : u.twoFaEnabled ? (
+          <Chip tone="success">On</Chip>
+        ) : (
+          <span className="text-ink-muted">Off</span>
+        ),
+    },
+    {
+      key: 'joined',
+      header: 'Joined',
+      className: 'whitespace-nowrap',
+      cell: (u) => (
+        <span className="text-ink-muted">{formatDate(u.created_at, true)}</span>
+      ),
+    },
+  ]
+
+  const requestColumns: Column<ParentUnlinkRequest>[] = [
+    {
+      key: 'student',
+      header: 'Student',
+      cell: (r) => (
+        <CellStack
+          primary={
+            <Link to={`/users/${r.studentId}`} className="hover:underline">
+              {r.studentDisplayName ||
+                (r.studentUsername ? `@${r.studentUsername}` : r.studentEmail || r.studentId)}
+            </Link>
+          }
+          secondary={[r.studentUsername ? `@${r.studentUsername}` : null, r.studentEmail]
+            .filter(Boolean)
+            .join(' · ')}
+        />
+      ),
+    },
+    {
+      key: 'guardian',
+      header: 'Linked guardian',
+      cell: (r) => (
+        <CellStack
+          primary={
+            r.parentId ? (
+              <Link to={`/users/${r.parentId}`} className="hover:underline">
+                {r.parentUsername ? `@${r.parentUsername}` : r.parentEmail || '—'}
+              </Link>
+            ) : (
+              r.parentUsername ? `@${r.parentUsername}` : r.parentEmail || '—'
+            )
+          }
+          secondary={r.parentUsername ? r.parentEmail : null}
+        />
+      ),
+    },
+    {
+      key: 'reason',
+      header: 'Reason',
+      cell: (r) => <ExpandableText text={r.reason?.trim() || null} />,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (r) => (
+        <div className="space-y-1">
+          {requestStatusChip(r.status)}
+          {r.reviewedAt ? (
+            <p className="text-xs text-ink-subtle">
+              Reviewed {formatDate(r.reviewedAt)}
+            </p>
+          ) : null}
+          {r.reviewNote ? (
+            <ExpandableText text={r.reviewNote} className="text-xs" />
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'requested',
+      header: 'Requested',
+      className: 'whitespace-nowrap',
+      cell: (r) => (
+        <span className="text-ink-muted">{formatDate(r.createdAt, true)}</span>
+      ),
+    },
+  ]
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Users"
-        description="Dense, scannable list — search and filter without hunting."
+        description="Search, filter and manage every account on the platform."
       />
 
-      <div
-        role="tablist"
-        aria-label="User management views"
-        className="mt-6 flex flex-wrap gap-2 border-b border-line pb-3"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'users'}
-          onClick={() => setActiveTab('users')}
-          className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            activeTab === 'users'
-              ? 'bg-ink text-surface'
-              : 'text-ink-muted hover:bg-paper hover:text-ink'
-          }`}
-        >
-          All users
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'unlink-requests'}
-          onClick={() => setActiveTab('unlink-requests')}
-          className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            activeTab === 'unlink-requests'
-              ? 'bg-ink text-surface'
-              : 'text-ink-muted hover:bg-paper hover:text-ink'
-          }`}
-        >
-          <span>Guardian removal requests</span>
-          {pendingUnlinkCount > 0 ? (
-            <span
-              className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-semibold ${
-                activeTab === 'unlink-requests'
-                  ? 'bg-surface/20 text-surface'
-                  : 'bg-warning-subtle text-warning'
-              }`}
-            >
-              {pendingUnlinkCount}
-            </span>
-          ) : null}
-        </button>
-      </div>
+      <Tabs
+        label="User management views"
+        active={tab}
+        onChange={setTab}
+        items={[
+          { key: 'users', label: 'All users', count: users.pagination.total || null },
+          {
+            key: 'unlink-requests',
+            label: 'Guardian removal requests',
+            count: pendingCount || null,
+          },
+        ]}
+      />
 
-      {activeTab === 'users' ? (
-        <>
-          {error ? (
-            <p className="mt-4 text-sm text-danger" role="alert">
-              {error}
-            </p>
-          ) : null}
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            <Input
-              label="Search"
-              name="q"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Username or email"
-            />
-            <Select
-              label="Role"
-              name="role"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
+      {tab === 'users' ? (
+        <DataTable
+          list={users}
+          columns={userColumns}
+          rowKey={(u) => u.id}
+          itemLabel="users"
+          searchPlaceholder="Search username or email"
+          emptyMessage="No users yet."
+          filters={
+            <>
+              <FilterSelect
+                label="Role"
+                value={users.filters.role}
+                onChange={(v) => users.setFilter('role', v)}
+                options={[
+                  { value: '', label: 'All roles' },
+                  { value: 'student', label: 'Student' },
+                  { value: 'parent', label: 'Parent' },
+                  { value: 'company', label: 'Company' },
+                  { value: 'admin', label: 'Admin' },
+                  { value: 'moderator', label: 'Moderator' },
+                ]}
+              />
+              <FilterSelect
+                label="Status"
+                value={users.filters.status}
+                onChange={(v) => users.setFilter('status', v)}
+                options={[
+                  { value: '', label: 'All statuses' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'suspended', label: 'Suspended' },
+                  { value: 'pending_deletion', label: 'Pending deletion' },
+                ]}
+              />
+            </>
+          }
+          actions={(u) => {
+            const staff = u.role === 'admin' || u.role === 'moderator'
+            return [
+              {
+                label: 'View profile',
+                icon: <EyeIcon weight="bold" />,
+                to: `/users/${u.id}`,
+              },
+              {
+                label: 'Reactivate',
+                icon: <ArrowCounterClockwiseIcon weight="bold" />,
+                hidden: staff || !canSuspend || u.status !== 'suspended',
+                onSelect: () => setStatus(u, 'active'),
+              },
+              {
+                label: 'Suspend',
+                icon: <ProhibitIcon weight="bold" />,
+                tone: 'danger',
+                hidden: staff || !canSuspend || u.status !== 'active',
+                onSelect: () => setStatus(u, 'suspended'),
+              },
+            ]
+          }}
+        />
+      ) : (
+        <DataTable
+          list={requests}
+          columns={requestColumns}
+          rowKey={(r) => r.id}
+          itemLabel="requests"
+          searchPlaceholder="Search student or guardian"
+          emptyMessage="No guardian removal requests yet."
+          filters={
+            <FilterSelect
+              label="Status"
+              value={requests.filters.status}
+              onChange={(v) => requests.setFilter('status', v)}
               options={[
-                { value: '', label: 'All roles' },
-                { value: 'student', label: 'Student' },
-                { value: 'parent', label: 'Parent' },
-                { value: 'company', label: 'Company' },
-                { value: 'admin', label: 'Admin' },
-                { value: 'moderator', label: 'Moderator' },
+                { value: '', label: 'All statuses' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'declined', label: 'Declined' },
               ]}
             />
-          </div>
-
-          <div className="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                <tr>
-                  <th className="px-4 py-3">Username</th>
-                  <th className="px-4 py-3">Email</th>
-                  <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Joined</th>
-                  <th className="px-4 py-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-8 text-center text-ink-muted"
-                    >
-                      No users match this filter.
-                    </td>
-                  </tr>
-                ) : (
-                  users.map((u) => (
-                    <tr
-                      key={u.id}
-                      className="border-b border-line last:border-0"
-                    >
-                      <td className="px-4 py-3 font-medium text-ink">
-                        {u.username}
-                      </td>
-                      <td className="px-4 py-3 text-ink-muted">
-                        {u.emailRedacted || !u.email ? '—' : u.email}
-                      </td>
-                      <td className="px-4 py-3 text-ink-muted">
-                        {roleLabel(u.role)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Chip
-                          tone={u.status === 'active' ? 'success' : 'danger'}
-                        >
-                          {u.status === 'active' ? 'Active' : 'Suspended'}
-                        </Chip>
-                      </td>
-                      <td className="px-4 py-3 text-ink-muted whitespace-nowrap">
-                        {formatDateTime(u.created_at)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            variant="tertiary"
-                            className="!min-h-9 !px-3 !text-sm"
-                            to={`/users/${u.id}`}
-                          >
-                            View
-                          </Button>
-                          {u.role === 'admin' ||
-                          u.role === 'moderator' ? null : !canSuspend ? null : u.status ===
-                            'active' ? (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="!min-h-9 !px-3 !text-sm"
-                              disabled={busyId === u.id}
-                              onClick={() => setStatus(u, 'suspended')}
-                            >
-                              Suspend
-                            </Button>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="!min-h-9 !px-3 !text-sm"
-                              disabled={busyId === u.id}
-                              onClick={() => setStatus(u, 'active')}
-                            >
-                              Reactivate
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : (
-        <div className="mt-6">
-          {unlinkError ? (
-            <p className="mb-4 text-sm text-danger" role="alert">
-              {unlinkError}
-            </p>
-          ) : null}
-
-          <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                <tr>
-                  <th className="px-4 py-3">Student</th>
-                  <th className="px-4 py-3">Linked guardian</th>
-                  <th className="px-4 py-3">Reason</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Requested</th>
-                  <th className="px-4 py-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {unlinkLoading && unlinkRequests.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-8 text-center text-ink-muted"
-                    >
-                      Loading guardian removal requests…
-                    </td>
-                  </tr>
-                ) : unlinkRequests.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-8 text-center text-ink-muted"
-                    >
-                      No guardian removal requests yet.
-                    </td>
-                  </tr>
-                ) : (
-                  unlinkRequests.map((r) => {
-                    const studentName = r.studentDisplayName || r.displayName
-                    const studentUsername = r.studentUsername || r.username
-                    const studentEmail = r.studentEmail || r.email
-                    const statusTone =
-                      r.status === 'approved'
-                        ? 'success'
-                        : r.status === 'declined'
-                          ? 'danger'
-                          : 'waiting'
-                    const statusLabel =
-                      r.status === 'approved'
-                        ? 'Approved'
-                        : r.status === 'declined'
-                          ? 'Declined'
-                          : 'Pending'
-
-                    return (
-                      <tr
-                        key={r.id}
-                        className="border-b border-line last:border-0"
-                      >
-                        <td className="px-4 py-3">
-                          <Link
-                            to={`/users/${r.studentId}`}
-                            className="font-medium text-ink hover:underline"
-                          >
-                            {studentName ||
-                              (studentUsername
-                                ? `@${studentUsername}`
-                                : studentEmail || r.studentId)}
-                          </Link>
-                          <div className="text-xs text-ink-muted">
-                            {studentUsername ? `@${studentUsername}` : null}
-                            {studentUsername && studentEmail ? ' · ' : null}
-                            {studentEmail || null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-ink">
-                            {r.parentUsername
-                              ? `@${r.parentUsername}`
-                              : r.parentEmail || '—'}
-                          </div>
-                          {r.parentUsername && r.parentEmail ? (
-                            <div className="text-xs text-ink-muted">
-                              {r.parentEmail}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="max-w-xs px-4 py-3 text-ink-muted">
-                          {r.reason?.trim() ? r.reason : '—'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Chip tone={statusTone}>{statusLabel}</Chip>
-                        </td>
-                        <td className="px-4 py-3 text-ink-muted">
-                          {formatDateTime(r.createdAt)}
-                        </td>
-                        <td className="px-4 py-3">
-                          {r.status === 'pending' && canEditUsers ? (
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="!min-h-9 !px-3 !text-sm"
-                                disabled={decidingId === r.id}
-                                onClick={() =>
-                                  decideUnlinkRequest(r, 'approve')
-                                }
-                              >
-                                Approve & unlink
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="tertiary"
-                                className="!min-h-9 !px-3 !text-sm"
-                                disabled={decidingId === r.id}
-                                onClick={() =>
-                                  decideUnlinkRequest(r, 'decline')
-                                }
-                              >
-                                Decline
-                              </Button>
-                            </div>
-                          ) : (
-                            <span className="text-ink-muted">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          }
+          actions={(r) => [
+            {
+              label: 'View student',
+              icon: <EyeIcon weight="bold" />,
+              to: `/users/${r.studentId}`,
+            },
+            {
+              label: 'Decline request',
+              icon: <XCircleIcon weight="bold" />,
+              hidden: r.status !== 'pending' || !canDecideUnlink,
+              onSelect: () => decideUnlinkRequest(r, 'decline'),
+            },
+            {
+              label: 'Approve & unlink',
+              icon: <CheckCircleIcon weight="bold" />,
+              tone: 'danger',
+              hidden: r.status !== 'pending' || !canDecideUnlink,
+              onSelect: () => decideUnlinkRequest(r, 'approve'),
+            },
+          ]}
+        />
       )}
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }

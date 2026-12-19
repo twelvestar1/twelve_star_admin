@@ -1,12 +1,15 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Link,
   NavLink,
@@ -19,8 +22,6 @@ import {
   BriefcaseIcon,
   BuildingsIcon,
   CaretDownIcon,
-  CaretLineLeftIcon,
-  CaretLineRightIcon,
   ChartBarIcon,
   CreditCardIcon,
   EnvelopeSimpleIcon,
@@ -31,6 +32,7 @@ import {
   MegaphoneIcon,
   ScrollIcon,
   ShieldCheckIcon,
+  SidebarSimpleIcon,
   SignOutIcon,
   SquaresFourIcon,
   StudentIcon,
@@ -108,7 +110,7 @@ const NAV: NavSectionDef[] = [
         icon: GraduationCapIcon,
         children: [
           leaf('/career', 'Career profiles', ChartBarIcon),
-          leaf('/resources', 'Library & guides', BooksIcon),
+          leaf('/resources', 'Library & resources', BooksIcon),
           leaf('/spotlights', 'Spotlights', MegaphoneIcon),
           leaf('/survey', 'Survey', ListChecksIcon),
         ],
@@ -170,10 +172,96 @@ function findActive(sections: NavSectionDef[], pathname: string) {
   return null
 }
 
+// Padding keeps icons centred in the 4.5rem rail so they never move while
+// the sidebar width animates; only the labels fade.
 const linkBase =
-  'flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors'
+  'flex min-h-10 w-full items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-3.5 text-sm font-semibold transition-colors'
 const linkIdle = 'text-ink-muted hover:bg-paper hover:text-ink'
 const linkActive = 'bg-accent-subtle text-brand'
+
+const SHORTCUT_LABEL =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? '⌘B'
+    : 'Ctrl+B'
+
+function FadeLabel({
+  hidden,
+  className,
+  children,
+}: {
+  hidden: boolean
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <span
+      className={cn(
+        'truncate transition-opacity duration-150 motion-reduce:transition-none',
+        hidden ? 'opacity-0' : 'opacity-100 delay-75',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** Hover/focus tooltip shown to the right of rail items; portalled so the
+ * sidebar's overflow clipping does not cut it off. */
+function RailTip({
+  label,
+  hint,
+  enabled,
+  children,
+}: {
+  label: string
+  hint?: string
+  enabled: boolean
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+
+  const show = () => {
+    const rect = ref.current?.getBoundingClientRect()
+    if (rect) setPos({ top: rect.top + rect.height / 2, left: rect.right + 10 })
+  }
+  const hide = () => setPos(null)
+
+  useEffect(() => {
+    if (!enabled) setPos(null)
+  }, [enabled])
+
+  return (
+    <div
+      ref={ref}
+      onMouseEnter={enabled ? show : undefined}
+      onMouseLeave={hide}
+      onFocus={enabled ? show : undefined}
+      onBlur={hide}
+      onClick={hide}
+    >
+      {children}
+      {enabled && pos
+        ? createPortal(
+            <div
+              role="tooltip"
+              className="pointer-events-none fixed z-[80] flex -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg"
+              style={{ top: pos.top, left: pos.left }}
+            >
+              {label}
+              {hint ? (
+                <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white/80">
+                  {hint}
+                </kbd>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  )
+}
 
 function NavLeafLink({
   item,
@@ -188,62 +276,192 @@ function NavLeafLink({
 }) {
   const Icon = item.icon
   return (
-    <NavLink
-      to={item.to}
-      end={item.end}
-      title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? item.label : undefined}
-      onClick={onNavigate}
-      className={({ isActive }) =>
-        cn(
-          linkBase,
-          collapsed && 'justify-center px-0',
-          nested && !collapsed && 'min-h-9 pl-11 font-medium',
-          isActive ? linkActive : linkIdle,
-        )
-      }
+    <RailTip label={item.label} enabled={collapsed}>
+      <NavLink
+        to={item.to}
+        end={item.end}
+        aria-label={collapsed ? item.label : undefined}
+        onClick={onNavigate}
+        className={({ isActive }) =>
+          cn(
+            linkBase,
+            nested && 'min-h-9 pl-[2.875rem] font-medium',
+            isActive ? linkActive : linkIdle,
+          )
+        }
+      >
+        {nested ? null : <Icon className="h-5 w-5 shrink-0" weight="duotone" />}
+        <FadeLabel hidden={collapsed}>{item.label}</FadeLabel>
+      </NavLink>
+    </RailTip>
+  )
+}
+
+/** Children of a group shown beside the collapsed rail. */
+function GroupFlyout({
+  group,
+  pathname,
+  anchor,
+  onNavigate,
+  onClose,
+  onPointerEnter,
+  onPointerLeave,
+}: {
+  group: NavGroup
+  pathname: string
+  anchor: DOMRect
+  onNavigate: () => void
+  onClose: () => void
+  onPointerEnter: () => void
+  onPointerLeave: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(anchor.top)
+
+  useLayoutEffect(() => {
+    const height = ref.current?.offsetHeight ?? 0
+    setTop(Math.max(8, Math.min(anchor.top, window.innerHeight - height - 8)))
+  }, [anchor])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    function onPointerDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('resize', onClose)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [onClose])
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={group.label}
+      onMouseEnter={onPointerEnter}
+      onMouseLeave={onPointerLeave}
+      className="fixed z-[80] w-56 rounded-lg border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(33,20,58,0.16)]"
+      style={{ top, left: anchor.right + 8 }}
     >
-      {nested && !collapsed ? null : (
-        <Icon className="h-5 w-5 shrink-0" weight="duotone" />
-      )}
-      {collapsed ? null : <span className="truncate">{item.label}</span>}
-    </NavLink>
+      <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+        {group.label}
+      </p>
+      <ul className="space-y-0.5">
+        {group.children.map((child) => {
+          const Icon = child.icon
+          const active = isLeafActive(child, pathname)
+          return (
+            <li key={child.to}>
+              <Link
+                role="menuitem"
+                to={child.to}
+                onClick={() => {
+                  onClose()
+                  onNavigate()
+                }}
+                className={cn(
+                  'flex min-h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors',
+                  active ? linkActive : 'text-ink hover:bg-paper',
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" weight="duotone" />
+                <span className="truncate">{child.label}</span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </div>,
+    document.body,
   )
 }
 
 function NavGroupItem({
   group,
+  collapsed,
   pathname,
   onNavigate,
 }: {
   group: NavGroup
+  collapsed: boolean
   pathname: string
   onNavigate: () => void
 }) {
-  const open = useUiStore((s) => s.openGroups[group.id] ?? false)
+  const storedOpen = useUiStore((s) => s.openGroups[group.id] ?? false)
+  const open = storedOpen && !collapsed
   const panelId = useId()
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const closeTimer = useRef<number | undefined>(undefined)
+  const [flyout, setFlyout] = useState<DOMRect | null>(null)
   const Icon = group.icon
   const containsActive = group.children.some((c) => isLeafActive(c, pathname))
+
+  const openFlyout = () => {
+    window.clearTimeout(closeTimer.current)
+    const rect = buttonRef.current?.getBoundingClientRect()
+    if (rect) setFlyout(rect)
+  }
+  const closeFlyout = useCallback(() => {
+    window.clearTimeout(closeTimer.current)
+    setFlyout(null)
+  }, [])
+  const scheduleClose = () => {
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => setFlyout(null), 160)
+  }
+
+  useEffect(() => {
+    if (!collapsed) closeFlyout()
+  }, [collapsed, closeFlyout])
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
 
   return (
     <li>
       <button
+        ref={buttonRef}
         type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => uiActions.setGroupOpen(group.id, !open)}
+        aria-label={collapsed ? group.label : undefined}
+        aria-haspopup={collapsed ? 'menu' : undefined}
+        aria-expanded={collapsed ? flyout !== null : open}
+        aria-controls={collapsed ? undefined : panelId}
+        onClick={() => {
+          if (collapsed) {
+            if (flyout) closeFlyout()
+            else openFlyout()
+          } else {
+            uiActions.setGroupOpen(group.id, !storedOpen)
+          }
+        }}
+        onMouseEnter={collapsed ? openFlyout : undefined}
+        onMouseLeave={collapsed ? scheduleClose : undefined}
         className={cn(
           linkBase,
-          'w-full text-left',
-          containsActive && !open ? 'text-brand' : linkIdle,
+          'text-left',
+          containsActive && (collapsed || !open)
+            ? collapsed
+              ? linkActive
+              : 'text-brand hover:bg-paper'
+            : linkIdle,
+          collapsed && flyout && !containsActive && 'bg-paper text-ink',
         )}
       >
         <Icon className="h-5 w-5 shrink-0" weight="duotone" />
-        <span className="flex-1 truncate">{group.label}</span>
+        <FadeLabel hidden={collapsed} className="flex-1">
+          {group.label}
+        </FadeLabel>
         <CaretDownIcon
           className={cn(
-            'h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform',
+            'h-3.5 w-3.5 shrink-0 text-ink-subtle transition-[transform,opacity] duration-150',
             open ? 'rotate-0' : '-rotate-90',
+            collapsed && 'opacity-0',
           )}
           weight="bold"
         />
@@ -252,11 +470,11 @@ function NavGroupItem({
         id={panelId}
         inert={!open}
         className={cn(
-          'grid transition-[grid-template-rows] duration-200 ease-out',
+          'grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none',
           open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
-        <ul className="relative mt-0.5 space-y-0.5 overflow-hidden before:absolute before:bottom-1 before:left-[1.4rem] before:top-1 before:w-px before:bg-line">
+        <ul className="relative mt-0.5 space-y-0.5 overflow-hidden before:absolute before:bottom-1 before:left-6 before:top-1 before:w-px before:bg-line">
           {group.children.map((child) => (
             <li key={child.to}>
               <NavLeafLink
@@ -269,6 +487,17 @@ function NavGroupItem({
           ))}
         </ul>
       </div>
+      {collapsed && flyout ? (
+        <GroupFlyout
+          group={group}
+          pathname={pathname}
+          anchor={flyout}
+          onNavigate={onNavigate}
+          onClose={closeFlyout}
+          onPointerEnter={openFlyout}
+          onPointerLeave={scheduleClose}
+        />
+      ) : null}
     </li>
   )
 }
@@ -289,113 +518,142 @@ function SideNav({
   return (
     <nav
       aria-label="Admin"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 scrollbar-thin"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 scrollbar-thin"
     >
-      {sections.map((section, index) => (
+      {sections.map((section) => (
         <div key={section.title} className="mb-5">
-          {collapsed ? (
-            index > 0 ? (
-              <div className="mx-2 mb-3 border-t border-line" />
-            ) : null
-          ) : (
-            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+          <div className="relative mb-2 h-4 px-3.5">
+            <p
+              className={cn(
+                'truncate text-[11px] font-semibold uppercase tracking-wider text-ink-subtle transition-opacity duration-150',
+                collapsed && 'opacity-0',
+              )}
+            >
               {section.title}
             </p>
-          )}
+            <span
+              aria-hidden
+              className={cn(
+                'absolute inset-x-2 top-1/2 border-t border-line transition-opacity duration-150',
+                collapsed ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+          </div>
           <ul className="space-y-1">
-            {section.entries.map((entry) => {
-              if (entry.kind === 'leaf') {
-                return (
-                  <li key={entry.to}>
-                    <NavLeafLink
-                      item={entry}
-                      collapsed={collapsed}
-                      onNavigate={onNavigate}
-                    />
-                  </li>
-                )
-              }
-              if (collapsed) {
-                return entry.children.map((child) => (
-                  <li key={child.to}>
-                    <NavLeafLink
-                      item={child}
-                      collapsed
-                      onNavigate={onNavigate}
-                    />
-                  </li>
-                ))
-              }
-              return (
+            {section.entries.map((entry) =>
+              entry.kind === 'leaf' ? (
+                <li key={entry.to}>
+                  <NavLeafLink
+                    item={entry}
+                    collapsed={collapsed}
+                    onNavigate={onNavigate}
+                  />
+                </li>
+              ) : (
                 <NavGroupItem
                   key={entry.id}
                   group={entry}
+                  collapsed={collapsed}
                   pathname={pathname}
                   onNavigate={onNavigate}
                 />
-              )
-            })}
+              ),
+            )}
           </ul>
         </div>
       ))}
 
       <div className="mt-auto space-y-1 border-t border-line pt-4">
-        <a
-          href={APP_CONFIG.mainAppUrl}
-          title={collapsed ? 'Open main app' : undefined}
-          aria-label={collapsed ? 'Open main app' : undefined}
-          className={cn(linkBase, linkIdle, collapsed && 'justify-center px-0')}
-        >
-          <ArrowSquareOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
-          {collapsed ? null : 'Open main app'}
-        </a>
-        <button
-          type="button"
-          onClick={onLogout}
-          title={collapsed ? 'Log out' : undefined}
-          aria-label={collapsed ? 'Log out' : undefined}
-          className={cn(
-            linkBase,
-            'w-full text-danger hover:bg-danger-subtle',
-            collapsed && 'justify-center px-0',
-          )}
-        >
-          <SignOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
-          {collapsed ? null : 'Log out'}
-        </button>
+        <RailTip label="Open main app" enabled={collapsed}>
+          <a
+            href={APP_CONFIG.mainAppUrl}
+            aria-label={collapsed ? 'Open main app' : undefined}
+            className={cn(linkBase, linkIdle)}
+          >
+            <ArrowSquareOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
+            <FadeLabel hidden={collapsed}>Open main app</FadeLabel>
+          </a>
+        </RailTip>
+        <RailTip label="Log out" enabled={collapsed}>
+          <button
+            type="button"
+            onClick={onLogout}
+            aria-label={collapsed ? 'Log out' : undefined}
+            className={cn(linkBase, 'text-danger hover:bg-danger-subtle')}
+          >
+            <SignOutIcon className="h-5 w-5 shrink-0" weight="duotone" />
+            <FadeLabel hidden={collapsed}>Log out</FadeLabel>
+          </button>
+        </RailTip>
       </div>
     </nav>
   )
 }
 
-function Brand({ collapsed, role }: { collapsed: boolean; role: string }) {
+function Brand({
+  collapsed,
+  role,
+  onToggle,
+}: {
+  collapsed: boolean
+  role: string
+  /** Omitted in the mobile drawer, which has its own close control. */
+  onToggle?: () => void
+}) {
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   return (
-    <div
-      className={cn(
-        'flex h-16 shrink-0 items-center gap-3 border-b border-line',
-        collapsed ? 'justify-center px-2' : 'px-4',
+    <div className="flex h-16 shrink-0 items-center gap-3 overflow-hidden border-b border-line px-[1.125rem]">
+      {collapsed && onToggle ? (
+        <RailTip label={toggleLabel} hint={SHORTCUT_LABEL} enabled>
+          <button
+            type="button"
+            aria-label={toggleLabel}
+            onClick={onToggle}
+            className="group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-paper hover:text-ink"
+          >
+            <img
+              src={APP_CONFIG.logoMark}
+              alt=""
+              className="h-9 w-9 rounded-lg object-cover transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0"
+            />
+            <SidebarSimpleIcon
+              className="absolute h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              weight="bold"
+            />
+          </button>
+        </RailTip>
+      ) : (
+        <img
+          src={APP_CONFIG.logoMark}
+          alt=""
+          className="h-9 w-9 shrink-0 rounded-lg object-cover"
+        />
       )}
-    >
-      <img
-        src={APP_CONFIG.logoMark}
-        alt=""
-        className="h-9 w-9 shrink-0 rounded-lg object-cover"
-      />
-      {collapsed ? null : (
-        <>
-          <div className="min-w-0">
-            <p className="truncate font-display text-sm font-semibold text-brand">
-              {APP_CONFIG.shortName}
-            </p>
-            <p className="truncate text-xs text-ink-muted">
-              Platform administration
-            </p>
-          </div>
-          <span className="ml-auto shrink-0 rounded-md bg-teal-subtle px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
-            {role}
-          </span>
-        </>
-      )}
+      <div
+        className={cn(
+          'min-w-0 flex-1 transition-opacity duration-150',
+          collapsed ? 'pointer-events-none opacity-0' : 'opacity-100 delay-75',
+        )}
+        aria-hidden={collapsed}
+      >
+        <p className="truncate font-display text-sm font-semibold text-brand">
+          {APP_CONFIG.shortName}
+        </p>
+        <p className="truncate text-xs text-ink-muted">{role} console</p>
+      </div>
+      {onToggle && !collapsed ? (
+        <RailTip label={toggleLabel} hint={SHORTCUT_LABEL} enabled>
+          <button
+            type="button"
+            aria-label={toggleLabel}
+            aria-keyshortcuts="Control+B Meta+B"
+            onClick={onToggle}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-paper hover:text-ink"
+          >
+            <SidebarSimpleIcon className="h-5 w-5" weight="bold" />
+          </button>
+        </RailTip>
+      ) : null}
     </div>
   )
 }
@@ -446,6 +704,25 @@ function ShellFrame({ children }: { children: ReactNode }) {
     setAccountOpen(false)
     window.scrollTo({ top: 0 })
   }, [pathname])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key.toLowerCase() !== 'b' || !(e.ctrlKey || e.metaKey)) return
+      if (e.altKey || e.shiftKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      ) {
+        return
+      }
+      e.preventDefault()
+      uiActions.toggleSidebar()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -507,11 +784,15 @@ function ShellFrame({ children }: { children: ReactNode }) {
       {/* Desktop sidebar: pinned to the viewport with its own scroll area. */}
       <aside
         className={cn(
-          'sticky top-0 z-20 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 md:flex',
+          'sticky top-0 z-20 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-line bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex',
           collapsed ? 'w-[4.5rem]' : 'w-64',
         )}
       >
-        <Brand collapsed={collapsed} role={role} />
+        <Brand
+          collapsed={collapsed}
+          role={role}
+          onToggle={uiActions.toggleSidebar}
+        />
         <SideNav
           sections={sections}
           collapsed={collapsed}
@@ -571,19 +852,6 @@ function ShellFrame({ children }: { children: ReactNode }) {
                 <XIcon className="h-5 w-5" weight="bold" />
               ) : (
                 <ListIcon className="h-5 w-5" weight="bold" />
-              )}
-            </button>
-            <button
-              type="button"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-paper hover:text-ink md:inline-flex"
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              onClick={uiActions.toggleSidebar}
-            >
-              {collapsed ? (
-                <CaretLineRightIcon className="h-5 w-5" weight="bold" />
-              ) : (
-                <CaretLineLeftIcon className="h-5 w-5" weight="bold" />
               )}
             </button>
             <div className="min-w-0 flex-1">

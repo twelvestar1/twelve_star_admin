@@ -1,22 +1,32 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react'
-import { AppShell } from '../../components/layout/AppShell'
+  ArrowSquareOutIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@phosphor-icons/react'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import {
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
 import { SlideOver } from '../../components/ui/SlideOver'
 import { Switch } from '../../components/ui/Switch'
+import { Tabs, useUrlTab } from '../../components/ui/Tabs'
 import { toast } from '../../components/ui/Toast'
 import { ApiError, api } from '../../lib/api'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 import {
   PROFILE_IMAGE_ACCEPT,
   previewUrlForFile,
@@ -38,6 +48,8 @@ type ResourceRow = {
   coverUrl?: string | null
   coverRaw?: string | null
   tags?: string[]
+  sortOrder?: number
+  updatedAt?: string
 }
 
 type CareerGuideRow = {
@@ -49,6 +61,7 @@ type CareerGuideRow = {
   photoKey?: string | null
   photoUrl?: string | null
   linkUrl?: string | null
+  sortOrder?: number
 }
 
 const CAREER_GUIDE_FIELDS = [
@@ -175,10 +188,55 @@ function ImagePicker({
   )
 }
 
+const PUBLISHED_OPTIONS = [
+  { value: '', label: 'All' },
+  { value: 'true', label: 'Published' },
+  { value: 'false', label: 'Draft' },
+]
+
+const TABS = ['library', 'career-guide'] as const
+
+function Thumb({
+  src,
+  fallback,
+  className,
+}: {
+  src?: string | null
+  fallback: string
+  className: string
+}) {
+  return (
+    <div
+      className={`shrink-0 overflow-hidden rounded-md border border-line bg-paper ${className}`}
+    >
+      {src ? (
+        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
+      ) : (
+        <div className="flex h-full items-center justify-center text-xs font-semibold text-brand">
+          {fallback}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AdminResourcesPage() {
-  const [resources, setResources] = useState<ResourceRow[]>([])
-  const [careerGuides, setCareerGuides] = useState<CareerGuideRow[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+  const [tab, setTab] = useUrlTab(TABS, 'library')
+  const resources = usePaginatedList<ResourceRow>({
+    queryKey: ['admin', 'resources'],
+    endpoint: '/admin/resources',
+    itemsKey: 'resources',
+    filterKeys: ['access', 'published'],
+    enabled: tab === 'library',
+  })
+  const guides = usePaginatedList<CareerGuideRow>({
+    queryKey: ['admin', 'career-guides'],
+    endpoint: '/admin/career-guides',
+    itemsKey: 'careerGuides',
+    filterKeys: ['field', 'published'],
+    enabled: tab === 'career-guide',
+  })
   const [editingResource, setEditingResource] = useState<ResourceRow | null>(
     null,
   )
@@ -206,27 +264,11 @@ export function AdminResourcesPage() {
   pendingCoverPreviewRef.current = pendingCoverPreview
   pendingGuidePreviewRef.current = pendingGuidePreview
 
-  const load = useCallback(async () => {
-    try {
-      const [r, guidesRes] = await Promise.all([
-        api<{ resources: ResourceRow[] }>('/admin/resources'),
-        api<{ careerGuides: CareerGuideRow[] }>('/admin/career-guides'),
-      ])
-      setResources(r.resources)
-      setCareerGuides(guidesRes.careerGuides)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Could not load resources or Career Guide.',
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const load = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['admin', 'resources'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin', 'career-guides'] }),
+    ])
 
   useEffect(() => {
     return () => {
@@ -519,227 +561,292 @@ export function AdminResourcesPage() {
     }
   }
 
+  const resourceColumns: Column<ResourceRow>[] = [
+    {
+      key: 'item',
+      header: 'Item',
+      className: 'min-w-[18rem]',
+      cell: (r) => (
+        <div className="flex items-start gap-3">
+          <Thumb src={r.coverUrl} fallback="No img" className="h-12 w-16 text-[10px]" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium text-ink">{r.title}</p>
+            {r.intro ? (
+              <p className="line-clamp-2 text-xs text-ink-muted">{r.intro}</p>
+            ) : null}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      cell: (r) => <span className="text-ink-muted">{r.category}</span>,
+    },
+    {
+      key: 'type',
+      header: 'Type',
+      cell: (r) => <span className="capitalize text-ink-muted">{r.type}</span>,
+    },
+    {
+      key: 'access',
+      header: 'Access',
+      cell: (r) => (
+        <Chip tone={r.access === 'premium' ? 'waiting' : 'success'}>
+          {r.access}
+        </Chip>
+      ),
+    },
+    {
+      key: 'tags',
+      header: 'Tags',
+      hideBelow: 'lg',
+      className: 'min-w-[10rem]',
+      cell: (r) =>
+        r.tags?.length ? (
+          <TagPills tags={r.tags} />
+        ) : (
+          <span className="text-ink-subtle">—</span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (r) => (
+        <Chip tone={r.published ? 'success' : 'neutral'}>
+          {r.published ? 'Published' : 'Draft'}
+        </Chip>
+      ),
+    },
+    {
+      key: 'updated',
+      header: 'Updated',
+      hideBelow: 'xl',
+      className: 'whitespace-nowrap',
+      cell: (r) => (
+        <span className="text-ink-muted">{formatDate(r.updatedAt)}</span>
+      ),
+    },
+  ]
+
+  const guideColumns: Column<CareerGuideRow>[] = [
+    {
+      key: 'item',
+      header: 'Guide item',
+      className: 'min-w-[18rem]',
+      cell: (g) => (
+        <div className="flex items-start gap-3">
+          <Thumb src={g.photoUrl} fallback={g.title.slice(0, 1)} className="h-11 w-11" />
+          <div className="min-w-0">
+            <p className="font-medium text-ink">{g.title}</p>
+            <ExpandableText text={g.description} className="text-xs" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'field',
+      header: 'Field',
+      cell: (g) => <span className="text-ink-muted">{g.field}</span>,
+    },
+    {
+      key: 'link',
+      header: 'Link',
+      hideBelow: 'md',
+      cell: (g) =>
+        g.linkUrl ? (
+          <a
+            href={g.linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block max-w-[14rem] truncate text-brand hover:underline"
+          >
+            {g.linkUrl.replace(/^https?:\/\//i, '')}
+          </a>
+        ) : (
+          <span className="text-ink-subtle">—</span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (g) => (
+        <Chip tone={g.published ? 'success' : 'neutral'}>
+          {g.published ? 'Published' : 'Draft'}
+        </Chip>
+      ),
+    },
+    {
+      key: 'order',
+      header: 'Order',
+      hideBelow: 'lg',
+      className: 'text-right',
+      cell: (g) => <span className="text-ink-muted">{g.sortOrder ?? '—'}</span>,
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       <PageHeader
-        title="Career content"
-        description="Upload free or premium videos and documents. Students subscribe for premium access."
-        actions={
-          <Button type="button" onClick={openCreateResource}>
-            Add content
-          </Button>
-        }
+        title="Library & resources"
+        description="Upload free or premium videos and documents, and curate the Career Guide industry cards students browse."
       />
 
-      {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <Tabs
+        label="Content type"
+        active={tab}
+        onChange={(next) => {
+          closeForms()
+          setTab(next)
+        }}
+        items={[
+          {
+            key: 'library',
+            label: 'Library & resources',
+            count: tab === 'library' ? resources.pagination.total : null,
+          },
+          {
+            key: 'career-guide',
+            label: 'Career Guide',
+            count: tab === 'career-guide' ? guides.pagination.total : null,
+          },
+        ]}
+      />
 
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold text-ink">Library</h2>
-        <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              <tr>
-                <th className="px-4 py-3">Title</th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Access</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {resources.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-4 py-8 text-center text-ink-muted"
-                  >
-                    No content yet. Use Add content to upload free or premium
-                    items.
-                  </td>
-                </tr>
+      {tab === 'library' ? (
+        <DataTable
+          list={resources}
+          columns={resourceColumns}
+          rowKey={(r) => r.id}
+          itemLabel="items"
+          searchPlaceholder="Search title, category, tags"
+          emptyMessage="No content yet. Use Add content to upload free or premium items."
+          toolbarActions={
+            <Button
+              type="button"
+              className="!min-h-10 !px-4 !text-sm"
+              onClick={openCreateResource}
+            >
+              <PlusIcon className="h-4 w-4" weight="bold" />
+              Add content
+            </Button>
+          }
+          filters={
+            <>
+              <FilterSelect
+                label="Access"
+                value={resources.filters.access}
+                onChange={(v) => resources.setFilter('access', v)}
+                options={[
+                  { value: '', label: 'All' },
+                  { value: 'free', label: 'Free' },
+                  { value: 'premium', label: 'Premium' },
+                ]}
+              />
+              <FilterSelect
+                label="Status"
+                value={resources.filters.published}
+                onChange={(v) => resources.setFilter('published', v)}
+                options={PUBLISHED_OPTIONS}
+              />
+            </>
+          }
+          actions={(r) => [
+            {
+              label: 'Edit',
+              icon: <PencilSimpleIcon weight="bold" />,
+              onSelect: () => openEditResource(r),
+            },
+            {
+              label: 'Open content',
+              icon: <ArrowSquareOutIcon weight="bold" />,
+              href: r.urlOrKey && /^https?:\/\//i.test(r.urlOrKey) ? r.urlOrKey : undefined,
+              hidden: !r.urlOrKey || !/^https?:\/\//i.test(r.urlOrKey),
+            },
+            {
+              label: r.published ? 'Unpublish' : 'Publish',
+              icon: r.published ? (
+                <EyeSlashIcon weight="bold" />
               ) : (
-                resources.map((r) => (
-                  <tr key={r.id} className="border-b border-line last:border-0">
-                    <td className="px-4 py-3 font-medium text-ink">
-                      <div className="flex items-start gap-3">
-                        <div className="h-12 w-16 shrink-0 overflow-hidden rounded-md border border-line bg-paper">
-                          {r.coverUrl ? (
-                            <img
-                              src={r.coverUrl}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full items-center justify-center text-[10px] text-ink-subtle">
-                              No img
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 space-y-1.5">
-                          <p>{r.title}</p>
-                          <p className="text-ink-muted">{r.category}</p>
-                          <TagPills tags={r.tags ?? []} />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{r.type}</td>
-                    <td className="px-4 py-3">
-                      <Chip
-                        tone={r.access === 'premium' ? 'waiting' : 'success'}
-                      >
-                        {r.access}
-                      </Chip>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Chip tone={r.published ? 'success' : 'neutral'}>
-                        {r.published ? 'Published' : 'Draft'}
-                      </Chip>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => openEditResource(r)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => toggleResource(r)}
-                        >
-                          {r.published ? 'Unpublish' : 'Publish'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="tertiary"
-                          className="!min-h-9 !px-2 !text-sm text-danger"
-                          onClick={() => deleteResource(r)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="mt-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-ink">Career Guide</h2>
-          <Button type="button" variant="secondary" onClick={openCreateCareerGuide}>
-            Add guide item
-          </Button>
-        </div>
-
-        <div className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              <tr>
-                <th className="px-4 py-3">Title</th>
-                <th className="px-4 py-3">Field</th>
-                <th className="px-4 py-3">Link</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {careerGuides.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-4 py-8 text-center text-ink-muted"
-                  >
-                    No Career Guide items yet.
-                  </td>
-                </tr>
+                <EyeIcon weight="bold" />
+              ),
+              onSelect: () => toggleResource(r),
+            },
+            {
+              label: 'Delete',
+              icon: <TrashIcon weight="bold" />,
+              tone: 'danger',
+              onSelect: () => deleteResource(r),
+            },
+          ]}
+        />
+      ) : (
+        <DataTable
+          list={guides}
+          columns={guideColumns}
+          rowKey={(g) => g.id}
+          itemLabel="guide items"
+          searchPlaceholder="Search title or description"
+          emptyMessage="No Career Guide items yet."
+          toolbarActions={
+            <Button
+              type="button"
+              className="!min-h-10 !px-4 !text-sm"
+              onClick={openCreateCareerGuide}
+            >
+              <PlusIcon className="h-4 w-4" weight="bold" />
+              Add guide item
+            </Button>
+          }
+          filters={
+            <>
+              <FilterSelect
+                label="Field"
+                value={guides.filters.field}
+                onChange={(v) => guides.setFilter('field', v)}
+                options={[
+                  { value: '', label: 'All fields' },
+                  ...CAREER_GUIDE_FIELDS.map((f) => ({ value: f, label: f })),
+                ]}
+              />
+              <FilterSelect
+                label="Status"
+                value={guides.filters.published}
+                onChange={(v) => guides.setFilter('published', v)}
+                options={PUBLISHED_OPTIONS}
+              />
+            </>
+          }
+          actions={(guide) => [
+            {
+              label: 'Edit',
+              icon: <PencilSimpleIcon weight="bold" />,
+              onSelect: () => openEditCareerGuide(guide),
+            },
+            {
+              label: 'Open link',
+              icon: <ArrowSquareOutIcon weight="bold" />,
+              href: guide.linkUrl ?? undefined,
+              hidden: !guide.linkUrl,
+            },
+            {
+              label: guide.published ? 'Unpublish' : 'Publish',
+              icon: guide.published ? (
+                <EyeSlashIcon weight="bold" />
               ) : (
-                careerGuides.map((guide) => (
-                  <tr key={guide.id} className="border-b border-line last:border-0">
-                    <td className="px-4 py-3 font-medium text-ink">
-                      <div className="flex items-center gap-3">
-                        <div className="h-11 w-11 overflow-hidden rounded-md border border-line bg-paper">
-                          {guide.photoUrl ? (
-                            <img
-                              src={guide.photoUrl}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full items-center justify-center text-xs font-semibold text-brand">
-                              {guide.title.slice(0, 1)}
-                            </div>
-                          )}
-                        </div>
-                        <span>{guide.title}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{guide.field}</td>
-                    <td className="px-4 py-3 text-ink-muted">
-                      {guide.linkUrl ? (
-                        <a
-                          href={guide.linkUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-brand hover:underline"
-                        >
-                          Open
-                        </a>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Chip tone={guide.published ? 'success' : 'neutral'}>
-                        {guide.published ? 'Published' : 'Draft'}
-                      </Chip>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => openEditCareerGuide(guide)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          onClick={() => toggleCareerGuide(guide)}
-                        >
-                          {guide.published ? 'Unpublish' : 'Publish'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm text-danger"
-                          onClick={() => deleteCareerGuide(guide)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                <EyeIcon weight="bold" />
+              ),
+              onSelect: () => toggleCareerGuide(guide),
+            },
+            {
+              label: 'Delete',
+              icon: <TrashIcon weight="bold" />,
+              tone: 'danger',
+              onSelect: () => deleteCareerGuide(guide),
+            },
+          ]}
+        />
+      )}
       <SlideOver
         open={showResourceForm}
         onClose={closeForms}
@@ -968,6 +1075,6 @@ export function AdminResourcesPage() {
       </SlideOver>
 
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }

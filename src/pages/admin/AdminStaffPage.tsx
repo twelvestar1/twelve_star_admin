@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react'
-import { AppShell } from '../../components/layout/AppShell'
+import { useQuery } from '@tanstack/react-query'
+import { EyeIcon, PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import {
+  CellStack,
+  DataTable,
+  ExpandableText,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
@@ -13,6 +21,7 @@ import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import { roleLabel } from '../../lib/roles'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type Permission = {
   code: string
@@ -49,12 +58,25 @@ type PanelMode = 'closed' | 'create' | 'edit'
 export function AdminStaffPage() {
   const { user, can } = useAuth()
   const { ask, dialog: confirmDialog } = useConfirmDialog()
-  const [staff, setStaff] = useState<StaffRow[]>([])
-  const [permissions, setPermissions] = useState<Permission[]>([])
+  const staff = usePaginatedList<StaffRow>({
+    queryKey: ['admin', 'staff'],
+    endpoint: '/admin/staff',
+    itemsKey: 'staff',
+    filterKeys: ['role'],
+  })
+  const permissionsQuery = useQuery({
+    queryKey: ['admin', 'permissions'],
+    queryFn: () => api<{ permissions: Permission[] }>('/admin/permissions'),
+    staleTime: 5 * 60_000,
+  })
+  const permissions = useMemo(
+    () => permissionsQuery.data?.permissions ?? [],
+    [permissionsQuery.data],
+  )
   const [error, setError] = useState<string | null>(null)
   const [panel, setPanel] = useState<PanelMode>('closed')
   const [createStep, setCreateStep] = useState<1 | 2>(1)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<StaffRow | null>(null)
   const [draftGrants, setDraftGrants] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [createRole, setCreateRole] = useState<'admin' | 'moderator'>(
@@ -96,27 +118,7 @@ export function AdminStaffPage() {
     return Object.keys(next).length === 0
   }
 
-  const load = useCallback(async () => {
-    try {
-      const [staffRes, permRes] = await Promise.all([
-        api<{ staff: StaffRow[] }>('/admin/staff'),
-        api<{ permissions: Permission[] }>('/admin/permissions'),
-      ])
-      setStaff(staffRes.staff)
-      setPermissions(permRes.permissions)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load staff.',
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  const selected = staff.find((s) => s.id === selectedId) ?? null
+  const load = staff.refresh
 
   useEffect(() => {
     if (panel === 'edit' && selected?.role === 'moderator') {
@@ -147,19 +149,19 @@ export function AdminStaffPage() {
     setCreateForm({ username: '', email: '', password: '' })
     setFieldErrors({})
     setDraftGrants([])
-    setSelectedId(null)
+    setSelected(null)
   }
 
   function openEdit(row: StaffRow) {
     setPanel('edit')
-    setSelectedId(row.id)
+    setSelected(row)
     setCreateStep(1)
     setDraftGrants(row.role === 'moderator' ? row.permissions : [])
   }
 
   const closePanel = useCallback(() => {
     setPanel('closed')
-    setSelectedId(null)
+    setSelected(null)
     setCreateStep(1)
     setFieldErrors({})
   }, [])
@@ -285,8 +287,59 @@ export function AdminStaffPage() {
     )
   }
 
+  const permissionNames = new Map(permissions.map((p) => [p.code, p.name]))
+
+  const columns: Column<StaffRow>[] = [
+    {
+      key: 'user',
+      header: 'Staff member',
+      cell: (s) => <CellStack primary={`@${s.username}`} secondary={s.email} />,
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      cell: (s) => (
+        <Chip tone={s.role === 'admin' ? 'active' : 'neutral'}>
+          {roleLabel(s.role)}
+        </Chip>
+      ),
+    },
+    {
+      key: 'privileges',
+      header: 'Privileges',
+      cell: (s) =>
+        s.role === 'admin' ? (
+          <span className="text-ink-muted">All privileges</span>
+        ) : s.permissions.length === 0 ? (
+          <span className="text-ink-subtle">None granted</span>
+        ) : (
+          <ExpandableText
+            text={`${s.permissions.length} granted: ${s.permissions
+              .map((code) => permissionNames.get(code) ?? code)
+              .join(', ')}`}
+          />
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (s) => (
+        <Chip tone={s.status === 'active' ? 'success' : 'danger'}>
+          {s.status}
+        </Chip>
+      ),
+    },
+    {
+      key: 'created',
+      header: 'Added',
+      className: 'whitespace-nowrap',
+      hideBelow: 'md',
+      cell: (s) => <span className="text-ink-muted">{formatDate(s.createdAt)}</span>,
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Staff & privileges"
         description="Create admins and moderators. Moderators only see and do what you grant."
@@ -306,69 +359,39 @@ export function AdminStaffPage() {
         </Alert>
       ) : null}
 
-      <div className="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            <tr>
-              <th className="px-4 py-3">Username</th>
-              <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Privileges</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {staff.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="px-4 py-10 text-center text-ink-muted"
-                >
-                  No staff accounts yet.
-                  {canCreate ? ' Use “Add new staff” to create one.' : ''}
-                </td>
-              </tr>
-            ) : (
-              staff.map((s) => (
-                <tr key={s.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3 font-medium text-ink">
-                    @{s.username}
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">{s.email}</td>
-                  <td className="px-4 py-3">
-                    <Chip tone={s.role === 'admin' ? 'active' : 'neutral'}>
-                      {roleLabel(s.role)}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {s.role === 'admin'
-                      ? 'All privileges'
-                      : `${s.permissions.length} granted`}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Chip tone={s.status === 'active' ? 'success' : 'danger'}>
-                      {s.status}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      className="!min-h-9 !px-3 !text-sm"
-                      onClick={() => openEdit(s)}
-                      disabled={!canManage && s.role === 'moderator'}
-                    >
-                      <PencilSimpleIcon className="h-4 w-4" />
-                      {s.role === 'admin' ? 'View' : 'Edit privileges'}
-                    </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        list={staff}
+        columns={columns}
+        rowKey={(s) => s.id}
+        itemLabel="staff"
+        searchPlaceholder="Search username or email"
+        emptyMessage={`No staff accounts yet.${canCreate ? ' Use “Add new staff” to create one.' : ''}`}
+        filters={
+          <FilterSelect
+            label="Role"
+            value={staff.filters.role}
+            onChange={(v) => staff.setFilter('role', v)}
+            options={[
+              { value: '', label: 'All roles' },
+              { value: 'admin', label: 'Admin' },
+              { value: 'moderator', label: 'Moderator' },
+            ]}
+          />
+        }
+        actions={(s) => [
+          {
+            label: s.role === 'admin' ? 'View access' : 'Edit privileges',
+            icon:
+              s.role === 'admin' ? (
+                <EyeIcon weight="bold" />
+              ) : (
+                <PencilSimpleIcon weight="bold" />
+              ),
+            disabled: !canManage && s.role === 'moderator',
+            onSelect: () => openEdit(s),
+          },
+        ]}
+      />
 
       <SlideOver
         open={panel !== 'closed'}
@@ -588,6 +611,6 @@ export function AdminStaffPage() {
       </SlideOver>
 
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }

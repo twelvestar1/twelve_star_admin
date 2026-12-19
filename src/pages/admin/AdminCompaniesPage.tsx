@@ -1,12 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AppShell } from '../../components/layout/AppShell'
-import { Button } from '../../components/ui/Button'
+import { Link } from 'react-router-dom'
+import {
+  CheckCircleIcon,
+  EyeIcon,
+  GlobeIcon,
+  ProhibitIcon,
+  XCircleIcon,
+} from '@phosphor-icons/react'
 import { Chip } from '../../components/ui/Chip'
 import { useConfirmDialog } from '../../components/ui/ConfirmDialog'
+import {
+  CellStack,
+  DataTable,
+  FilterSelect,
+  formatDate,
+  type Column,
+} from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
+import { toast } from '../../components/ui/Toast'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
-import { toast } from '../../components/ui/Toast'
+import { usePaginatedList } from '../../lib/usePaginatedList'
 
 type VerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
 
@@ -18,6 +31,7 @@ type CompanyRow = {
   email: string | null
   username: string
   user_status: string
+  project_count?: number
   created_at: string
   emailRedacted?: boolean
 }
@@ -33,30 +47,22 @@ function verificationTone(status: VerificationStatus) {
   }
 }
 
+function websiteHref(url: string) {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`
+}
+
 export function AdminCompaniesPage() {
   const { can } = useAuth()
-  const [companies, setCompanies] = useState<CompanyRow[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
   const { ask, dialog: confirmDialog } = useConfirmDialog()
   const canVerify = can('companies.verify')
   const canSuspendCompany = can('companies.suspend')
 
-  const load = useCallback(async () => {
-    try {
-      const data = await api<{ companies: CompanyRow[] }>('/admin/companies')
-      setCompanies(data.companies)
-      setError(null)
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load companies.',
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
+  const companies = usePaginatedList<CompanyRow>({
+    queryKey: ['admin', 'companies'],
+    endpoint: '/admin/companies',
+    itemsKey: 'companies',
+    filterKeys: ['verification'],
+  })
 
   function setVerification(
     company: CompanyRow,
@@ -87,7 +93,6 @@ export function AdminCompaniesPage() {
           verificationStatus === 'suspended',
       },
       onConfirm: async (reason) => {
-        setBusyId(company.user_id)
         try {
           await api(`/admin/companies/${company.user_id}/verification`, {
             method: 'PATCH',
@@ -100,152 +105,163 @@ export function AdminCompaniesPage() {
             title: 'Company updated',
             message: `${company.company_name} marked as ${verificationStatus}.`,
           })
-          await load()
+          await companies.refresh()
         } catch (err) {
-          const message =
-            err instanceof ApiError
-              ? err.message
-              : 'Could not update company.'
-          setError(message)
-          toast.error(message)
-        } finally {
-          setBusyId(null)
+          toast.error(
+            err instanceof ApiError ? err.message : 'Could not update company.',
+          )
         }
       },
     })
   }
 
+  const columns: Column<CompanyRow>[] = [
+    {
+      key: 'company',
+      header: 'Company',
+      cell: (c) => (
+        <CellStack
+          primary={
+            <Link to={`/companies/${c.user_id}`} className="hover:underline">
+              {c.company_name}
+            </Link>
+          }
+          secondary={`@${c.username}`}
+        />
+      ),
+    },
+    {
+      key: 'email',
+      header: 'Contact email',
+      cell: (c) =>
+        c.emailRedacted || !c.email ? (
+          <span className="text-ink-subtle">Hidden</span>
+        ) : (
+          <a href={`mailto:${c.email}`} className="break-all text-brand hover:underline">
+            {c.email}
+          </a>
+        ),
+    },
+    {
+      key: 'website',
+      header: 'Website',
+      hideBelow: 'lg',
+      cell: (c) =>
+        c.website ? (
+          <a
+            href={websiteHref(c.website)}
+            target="_blank"
+            rel="noreferrer"
+            className="break-all text-brand hover:underline"
+          >
+            {c.website.replace(/^https?:\/\//i, '')}
+          </a>
+        ) : (
+          <span className="text-ink-subtle">—</span>
+        ),
+    },
+    {
+      key: 'verification',
+      header: 'Verification',
+      cell: (c) => (
+        <Chip tone={verificationTone(c.verification_status)}>
+          {c.verification_status}
+        </Chip>
+      ),
+    },
+    {
+      key: 'account',
+      header: 'Account',
+      cell: (c) => (
+        <Chip tone={c.user_status === 'active' ? 'success' : 'danger'}>
+          {c.user_status}
+        </Chip>
+      ),
+    },
+    {
+      key: 'projects',
+      header: 'Projects',
+      hideBelow: 'md',
+      className: 'text-right',
+      cell: (c) => (
+        <span className="text-ink-muted">{c.project_count ?? '—'}</span>
+      ),
+    },
+    {
+      key: 'joined',
+      header: 'Joined',
+      className: 'whitespace-nowrap',
+      hideBelow: 'md',
+      cell: (c) => <span className="text-ink-muted">{formatDate(c.created_at)}</span>,
+    },
+  ]
+
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Companies"
         description="Approve or suspend company accounts before they can post projects."
       />
 
-      {error ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="min-w-full text-left text-sm">
-          <thead className="border-b border-line bg-paper text-xs font-semibold uppercase tracking-wide text-ink-muted">
-            <tr>
-              <th className="px-4 py-3">Company</th>
-              <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Verification</th>
-              <th className="px-4 py-3">Account</th>
-              <th className="px-4 py-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {companies.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-8 text-center text-ink-muted"
-                >
-                  No companies registered yet.
-                </td>
-              </tr>
-            ) : (
-              companies.map((c) => (
-                <tr
-                  key={c.user_id}
-                  className="border-b border-line last:border-0"
-                >
-                  <td className="px-4 py-3 font-medium text-ink">
-                    {c.company_name}
-                    <p className="text-xs text-ink-muted">@{c.username}</p>
-                  </td>
-                  <td className="px-4 py-3 text-ink-muted">
-                    {c.emailRedacted || !c.email ? '—' : c.email}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Chip tone={verificationTone(c.verification_status)}>
-                      {c.verification_status}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Chip
-                      tone={c.user_status === 'active' ? 'success' : 'danger'}
-                    >
-                      {c.user_status}
-                    </Chip>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="tertiary"
-                        className="!min-h-9 !px-3 !text-sm"
-                        to={`/companies/${c.user_id}`}
-                      >
-                        View
-                      </Button>
-                      {c.verification_status === 'pending' && canVerify ? (
-                        <>
-                          <Button
-                            type="button"
-                            className="!min-h-9 !px-3 !text-sm"
-                            disabled={busyId === c.user_id}
-                            onClick={() =>
-                              setVerification(c, 'approved', 'Approve')
-                            }
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="!min-h-9 !px-3 !text-sm"
-                            disabled={busyId === c.user_id}
-                            onClick={() =>
-                              setVerification(c, 'rejected', 'Reject')
-                            }
-                          >
-                            Reject
-                          </Button>
-                        </>
-                      ) : c.verification_status === 'approved' &&
-                        canSuspendCompany ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          disabled={busyId === c.user_id}
-                          onClick={() =>
-                            setVerification(c, 'suspended', 'Suspend')
-                          }
-                        >
-                          Suspend
-                        </Button>
-                      ) : canVerify &&
-                        c.verification_status !== 'pending' &&
-                        c.verification_status !== 'approved' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="!min-h-9 !px-3 !text-sm"
-                          disabled={busyId === c.user_id}
-                          onClick={() =>
-                            setVerification(c, 'approved', 'Approve')
-                          }
-                        >
-                          Approve
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-ink-muted">View only</span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        list={companies}
+        columns={columns}
+        rowKey={(c) => c.user_id}
+        itemLabel="companies"
+        searchPlaceholder="Search company, username or email"
+        emptyMessage="No companies registered yet."
+        filters={
+          <FilterSelect
+            label="Verification"
+            value={companies.filters.verification}
+            onChange={(v) => companies.setFilter('verification', v)}
+            options={[
+              { value: '', label: 'All' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'approved', label: 'Approved' },
+              { value: 'rejected', label: 'Rejected' },
+              { value: 'suspended', label: 'Suspended' },
+            ]}
+          />
+        }
+        actions={(c) => {
+          const status = c.verification_status
+          return [
+            {
+              label: 'View company',
+              icon: <EyeIcon weight="bold" />,
+              to: `/companies/${c.user_id}`,
+            },
+            {
+              label: 'Open website',
+              icon: <GlobeIcon weight="bold" />,
+              href: c.website ? websiteHref(c.website) : undefined,
+              hidden: !c.website,
+            },
+            {
+              label: 'Approve',
+              icon: <CheckCircleIcon weight="bold" />,
+              hidden: !canVerify || status === 'approved',
+              onSelect: () => setVerification(c, 'approved', 'Approve'),
+            },
+            {
+              label: 'Reject',
+              icon: <XCircleIcon weight="bold" />,
+              tone: 'danger',
+              hidden: !canVerify || status !== 'pending',
+              onSelect: () => setVerification(c, 'rejected', 'Reject'),
+            },
+            {
+              label: 'Suspend',
+              icon: <ProhibitIcon weight="bold" />,
+              tone: 'danger',
+              hidden: !canSuspendCompany || status !== 'approved',
+              onSelect: () => setVerification(c, 'suspended', 'Suspend'),
+            },
+          ]
+        }}
+      />
       {confirmDialog}
-    </AppShell>
+    </>
   )
 }
